@@ -15,6 +15,7 @@ import (
 type Deps struct {
 	Auth         *auth.Service
 	CookieSecure bool
+	Crawl        handlers.CrawlAdmin // nil si el rastreador está desactivado
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -41,4 +42,9 @@ func Register(r *gin.Engine, d Deps) {
 
 	admin := app.Group("/admin", middleware.RequireAuth())
 	admin.GET("", auths.Dashboard)
+
+	crawl := &handlers.CrawlHandler{Crawler: d.Crawl}
+	admin.GET("/crawl/seeds", crawl.ListSeeds)
+	admin.POST("/crawl/seeds", crawl.AddSeed)
+	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
 }

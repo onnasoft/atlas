@@ -1,2 +1,5 @@
 # Binarios y artefactos de compilación locales (el CLI de Tailwind se descarga con `make css`)
 bin/
+
+# Configuración local (secretos incluidos): nunca al repositorio
+.env

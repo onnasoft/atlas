@@ -3,7 +3,7 @@ TAILWIND := bin/tailwindcss
 CSS_IN   := internal/api/web/src/input.css
 CSS_OUT  := internal/api/web/static/css/app.css
 
-.PHONY: run build test css tailwind-cli
+.PHONY: run build test css tailwind-cli nats
 
 # Descarga el CLI standalone de Tailwind v4 (Linux x64). En macOS cambia el archivo a tailwindcss-macos-arm64 o tailwindcss-macos-x64.
 tailwind-cli: $(TAILWIND)
@@ -25,3 +25,7 @@ build: css
 
 test:
 	go test ./...
+
+# Levanta un servidor NATS con JetStream para la cola del rastreador (requiere Docker).
+nats:
+	docker run --rm -p 4222:4222 nats:2 -js
