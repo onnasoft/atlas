@@ -1,0 +1,2 @@
+# Binarios y artefactos de compilación locales (el CLI de Tailwind se descarga con `make css`)
+bin/
