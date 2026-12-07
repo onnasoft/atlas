@@ -1,0 +1,44 @@
+package routes
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/onnasoft/atlas/internal/api/handlers"
+	"github.com/onnasoft/atlas/internal/api/middleware"
+	"github.com/onnasoft/atlas/internal/api/web"
+	"github.com/onnasoft/atlas/internal/auth"
+)
+
+// Deps son las dependencias que necesitan las rutas.
+type Deps struct {
+	Auth         *auth.Service
+	CookieSecure bool
+}
+
+// Register configura el middleware y todas las rutas de la API y del panel.
+func Register(r *gin.Engine, d Deps) {
+	// El logger va antes de Recovery para registrar también las peticiones que terminan en panic.
+	r.Use(middleware.RequestLogger(), gin.Recovery())
+
+	r.GET("/", handlers.Home)
+	r.GET("/health", handlers.Health)
+	r.GET("/api/v1/status", handlers.Status)
+	r.StaticFS("/static", http.FS(web.StaticFS()))
+
+	// Rutas del panel: sesión, protección CSRF y cabeceras de seguridad.
+	auths := &handlers.AuthHandler{Auth: d.Auth, CookieSecure: d.CookieSecure}
+
+	app := r.Group("/",
+		middleware.SecurityHeaders(),
+		middleware.LoadSession(d.Auth),
+		middleware.CSRFProtect(d.Auth),
+	)
+	app.GET("/login", auths.LoginPage)
+	app.POST("/login", auths.Login)
+	app.POST("/logout", auths.Logout)
+
+	admin := app.Group("/admin", middleware.RequireAuth())
+	admin.GET("", auths.Dashboard)
+}

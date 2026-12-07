@@ -1,0 +1,39 @@
+{{define "app_header"}}
+<header class="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-8">
+  <div class="flex items-center gap-2">
+    <button type="button" @click="mobileOpen = true"
+            class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 md:hidden"
+            aria-label="Abrir menú">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <button type="button" @click="collapsed = !collapsed"
+            class="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 md:inline-flex"
+            :aria-expanded="!collapsed" aria-label="Contraer menú">
+      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+    </button>
+    <span class="ml-2 hidden text-sm text-slate-500 sm:block">Panel de administración</span>
+  </div>
+
+  <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+    <button type="button" @click="open = !open" :aria-expanded="open"
+            class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40">
+      <span class="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-sm font-semibold text-white" aria-hidden="true">{{.Initial}}</span>
+      <span class="hidden text-sm font-medium text-slate-800 sm:block">{{.Username}}</span>
+    </button>
+
+    <div x-show="open" x-cloak x-transition.opacity
+         class="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+      <div class="border-b border-slate-100 px-4 py-3">
+        <p class="text-xs text-slate-500">Sesión iniciada como</p>
+        <p class="truncate text-sm font-medium text-slate-900">{{.Username}}</p>
+      </div>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button type="submit" class="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-100">
+          Cerrar sesión
+        </button>
+      </form>
+    </div>
+  </div>
+</header>
+{{end}}

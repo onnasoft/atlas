@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas · OnnaSoft</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #171e26;
+      --border: #26313d;
+      --text: #e6edf3;
+      --muted: #8b98a5;
+      --accent: #4fb3ff;
+      --ok: #3fb950;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+    main { max-width: 720px; width: 100%; }
+    .badge {
+      display: inline-block;
+      font-size: .8rem;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: .2rem .75rem;
+      margin-bottom: 1rem;
+    }
+    h1 { font-size: 3rem; margin: 0 0 .25rem; letter-spacing: -.02em; }
+    .tagline { font-size: 1.25rem; color: var(--muted); margin: 0 0 2rem; }
+    p { color: var(--muted); }
+    h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 2.5rem 0 .75rem; }
+    ul { padding-left: 1.2rem; color: var(--muted); }
+    li { margin: .35rem 0; }
+    strong { color: var(--text); }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .9rem;
+    }
+    .panel .row { display: flex; justify-content: space-between; padding: .25rem 0; }
+    .panel .row span:first-child { color: var(--muted); }
+    .dot { color: var(--ok); }
+    .links { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 2.5rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 3rem; font-size: .85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="badge">Proyecto en desarrollo inicial</span>
+    <h1>Atlas</h1>
+    <p class="tagline">Motor extensible de crawling, indexado y recuperación de conocimiento.</p>
+
+    <p>
+      Atlas descubre, recolecta, procesa, indexa y recupera información pública de la web.
+      Su foco inicial es la documentación técnica y está diseñado para evolucionar hacia un
+      motor de recuperación de conocimiento de propósito general. Es una base de búsqueda e
+      indexación independiente de cualquier modelo de lenguaje.
+    </p>
+
+    <h2>Componentes</h2>
+    <ul>
+      <li><strong>Crawler:</strong> descubre y obtiene contenido web.</li>
+      <li><strong>Scheduler y Queue:</strong> coordinan tareas y revisitas.</li>
+      <li><strong>Document e Indexing:</strong> normalizan contenido y construyen índices.</li>
+      <li><strong>Search:</strong> recupera contenido relevante.</li>
+      <li><strong>API:</strong> expone la funcionalidad a aplicaciones externas.</li>
+    </ul>
+
+    <h2>Estado del servicio</h2>
+    <div class="panel" id="status">
+      <div class="row"><span>estado</span><span class="dot">consultando…</span></div>
+    </div>
+
+    <div class="links">
+      <a href="/health">/health</a>
+      <a href="/api/v1/status">/api/v1/status</a>
+      <a href="/login">Acceder al panel</a>
+      <a href="https://github.com/onnasoft/atlas">Código fuente</a>
+    </div>
+
+    <footer>OnnaSoft · Licencia por definir</footer>
+  </main>
+
+  <script>
+    (async () => {
+      const box = document.getElementById("status");
+      try {
+        const res = await fetch("/api/v1/status");
+        const data = await res.json();
+        box.innerHTML = Object.entries(data).map(([k, v]) =>
+          `<div class="row"><span>${k}</span><span>${v}</span></div>`
+        ).join("");
+      } catch (e) {
+        box.innerHTML = `<div class="row"><span>estado</span><span>no disponible</span></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

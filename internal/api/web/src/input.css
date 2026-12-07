@@ -1,0 +1,23 @@
+/*
+ * Fuente de Tailwind CSS. El archivo compilado es static/css/app.css; se regenera con `make css`.
+ * Las plantillas se escanean para generar solo las clases que se usan.
+ */
+@import "tailwindcss";
+
+@source "../templates";
+
+/* Indicadores de carga de HTMX: el elemento se muestra mientras la petición está en curso. */
+.htmx-indicator {
+  display: none;
+}
+.htmx-request .htmx-indicator {
+  display: inline-flex;
+}
+.htmx-request .htmx-request-hide {
+  display: none;
+}
+
+/* Alpine.js oculta los elementos con x-cloak hasta que se inicializa. */
+[x-cloak] {
+  display: none !important;
+}
