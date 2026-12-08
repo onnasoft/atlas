@@ -83,7 +83,7 @@ The Browser Worker will be an optional execution component. The Go crawler remai
 | Cloudflare D1 | Document content, metadata, chunks, and full-text search |
 | Cloudflare Vectorize | Semantic vector index |
 | Cloudflare Workers | Storage adapter exposing D1 and Vectorize to Atlas |
-| Workers AI or external model | Embedding generation |
+| atlas-embeddings (bge-base-en-v1.5) | Embedding generation, through the OpenAI embeddings API |
 | TypeScript | Browser Worker |
 | Playwright | JavaScript-rendered page retrieval |
 | Gin | HTTP API framework |
@@ -123,7 +123,7 @@ The architecture is intentionally designed to evolve without requiring every com
 
 ### Phase 4 — Storage foundation
 - [x] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
-- [ ] Define an `EmbeddingProvider` interface independent of storage.
+- [x] Define an `EmbeddingProvider` interface independent of storage.
 - [x] Implement the Cloudflare storage adapter as a Worker with authenticated internal endpoints.
 - [x] Configure D1 for documents, chunks, metadata, and index state.
 - [x] Add D1 schema migrations and indexes.
@@ -141,8 +141,8 @@ The architecture is intentionally designed to evolve without requiring every com
 - [ ] Define a common search result model independent of the search backend.
 
 ### Phase 6 — Semantic and hybrid retrieval
-- [ ] Select and configure an embedding model and its dimensions.
-- [ ] Implement the embedding provider, initially using Workers AI or an external model.
+- [x] Select and configure an embedding model and its dimensions.
+- [x] Implement the embedding provider, initially using Workers AI or an external model.
 - [ ] Generate embeddings for document chunks.
 - [ ] Provision Cloudflare Vectorize and define its index configuration.
 - [ ] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
@@ -355,6 +355,31 @@ Order of operations per page: look up the index, send to `atlas-storage` if need
 
 Chunks are computed but not stored yet. Persisting chunks and indexing them for search belongs to phases 4 and 5.
 
+## Embeddings
+
+Atlas computes every vector itself, with one model, and sends the vectors to the storage. Documents and search queries are then comparable, and no storage provider decides which model is used.
+
+`internal/embedding` defines `Provider` (model name, dimensions, `Embed`) and one implementation: a client for the OpenAI embeddings API. It works with OpenAI or with any server that implements the same endpoint. The default server is [atlas-embeddings](../atlas-embeddings), a Python service that runs `BAAI/bge-base-en-v1.5` (768 dimensions) locally.
+
+```yaml
+embeddings:
+  base_url: "http://127.0.0.1:8081/v1"   # cualquier servicio con POST /v1/embeddings
+  api_key: ${ATLAS_EMBEDDINGS_API_KEY}   # viene de .env
+  model: bge-base-en-v1.5
+  dimensions: 768
+  timeout: 60s
+```
+
+| Key | Description |
+|---|---|
+| `embeddings.base_url` | Base URL of the embeddings API. Required when `storage.url` is set. |
+| `embeddings.api_key` | Bearer key. Must match the server's key. |
+| `embeddings.model` | Model name. Stored with each vector, so a vector from another model is never mixed in. |
+| `embeddings.dimensions` | Size of each vector. Must match the Vectorize index (768). |
+| `embeddings.timeout` | Timeout per request. Default `60s`. |
+
+The client rejects responses from a different model, vectors with the wrong size, and responses that do not match the request. A document is embedded only when it is about to be sent to the storage, so unchanged pages and duplicates cost nothing.
+
 ## Storage service
 
 Documents are stored by [atlas-storage-cloudflare](../atlas-storage-cloudflare), a Cloudflare Workers project that keeps the text in D1 and the embeddings in Vectorize. Atlas talks to it over HTTP:
@@ -370,14 +395,14 @@ storage:
 | `storage.url` | Base URL of the deployed service. If empty, storage is not used. |
 | `storage.token` | Bearer token; must match the `STORAGE_TOKEN` secret of the Worker. Required when the URL is set. |
 
-At startup Atlas checks that the service responds and logs a warning if it does not. The Go client lives in `internal/storage`.
+At startup Atlas checks that the service responds and logs a warning if it does not. The Go client lives in `internal/storage`. The service stores the vectors that Atlas sends and searches with the vector of the query; it never generates embeddings.
 
 The crawler depends only on the `document.Sink` and `document.Index` interfaces, not on Cloudflare. `storage.Provider` describes what any storage backend must offer: put, get, delete and search.
 
 What gets stored and when:
 
 - **Index state** (version, content hash, duplicates) lives in Atlas's PostgreSQL `documents` table. The service receives those values with each document and keeps them, but does not decide them.
-- **New or changed documents** are sent to the service with their chunks. Duplicates are sent only when the URL already had a stored version, so the service never keeps stale content.
+- **New or changed documents** are embedded by Atlas and sent to the service with their chunks and vector. Duplicates are sent only when the URL already had a stored version, so the service never keeps stale content.
 - **Pages that disappear**: when a URL that had a stored document returns 404 or 410, Atlas deletes the document from the service first and then from its own index. If the service is down, the URL is retried with backoff and the index keeps pointing at the document until the deletion succeeds.
 
 ## Project Status

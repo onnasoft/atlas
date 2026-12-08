@@ -39,6 +39,17 @@ type Document struct {
 	Version      int       `json:"version"`                // versión confirmada en el índice; la pone el rastreador
 	DuplicateOf  string    `json:"duplicate_of,omitempty"` // ID del original si este contenido ya existe en otra URL
 	Chunks       []Chunk   `json:"chunks"`
+	// Embedding lo calcula Atlas justo antes de enviar el documento, con el modelo EmbeddingModel.
+	Embedding      []float32 `json:"-"`
+	EmbeddingModel string    `json:"embedding_model,omitempty"`
+}
+
+// embeddingChars limita el texto que se convierte en vector. El modelo solo ve sus primeros tokens.
+const embeddingChars = 4000
+
+// EmbeddingText es el texto que representa al documento en el espacio vectorial: título y contenido.
+func (d Document) EmbeddingText() string {
+	return truncate(strings.TrimSpace(d.Title+"\n"+d.Content), embeddingChars)
 }
 
 // Chunk es un fragmento del contenido de un documento.

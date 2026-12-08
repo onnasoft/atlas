@@ -85,7 +85,7 @@ func TestClienteFlujoCompleto(t *testing.T) {
 	if err := c.DeleteDocument(ctx, "abc"); err != nil {
 		t.Errorf("DeleteDocument: %v", err)
 	}
-	results, err := c.Search(ctx, "algo", 5)
+	results, err := c.Search(ctx, []float32{0.1, 0.2}, 5)
 	if err != nil || len(results) != 1 || results[0].Score != 0.9 {
 		t.Errorf("Search = %+v, %v", results, err)
 	}
@@ -125,12 +125,16 @@ func TestClientePutEnviaVersionYFragmentos(t *testing.T) {
 	doc := document.Document{
 		CanonicalURL: "https://a.org/x", Title: "T", Content: "uno dos", Source: "html",
 		ContentHash: "h", Version: 3, Chunks: []document.Chunk{{ID: "c0", Ordinal: 0, Text: "uno dos", Hash: "hc"}},
+		Embedding: []float32{0.5, 0.25}, EmbeddingModel: "bge-base-en-v1.5",
 	}
 	if err := New(srv.URL, "t").Put(context.Background(), doc); err != nil {
 		t.Fatal(err)
 	}
 	if recibido.Version != 3 || recibido.ContentHash != "h" || len(recibido.Chunks) != 1 || recibido.Chunks[0].ID != "c0" {
 		t.Errorf("el servicio recibió %+v", recibido)
+	}
+	if len(recibido.Vector) != 2 || recibido.EmbeddingModel != "bge-base-en-v1.5" {
+		t.Errorf("vector o modelo incorrectos: %+v", recibido)
 	}
 
 	// Sin fragmentos debe enviar una lista vacía, para que el servicio borre los anteriores.

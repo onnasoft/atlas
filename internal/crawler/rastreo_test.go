@@ -252,6 +252,19 @@ type sumidero struct {
 	borrados []string
 }
 
+// embebedorPrueba devuelve un vector fijo de 4 dimensiones: basta para probar el flujo.
+type embebedorPrueba struct{}
+
+func (embebedorPrueba) Model() string   { return "modelo-de-prueba" }
+func (embebedorPrueba) Dimensions() int { return 4 }
+func (embebedorPrueba) Embed(_ context.Context, textos []string) ([][]float32, error) {
+	out := make([][]float32, len(textos))
+	for i, t := range textos {
+		out[i] = []float32{float32(len(t)), 1, 0, 0}
+	}
+	return out, nil
+}
+
 func newSumidero() *sumidero {
 	return &sumidero{docs: map[string]document.Document{}}
 }
@@ -323,7 +336,7 @@ func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
 
 	cfg := configPrueba()
 	cfg.RevisitInterval = 50 * time.Millisecond // revisitar pronto para ver el 404
-	c, err := crawler.New(ctx, nc, state, cfg, crawler.WithDocuments(index, sink))
+	c, err := crawler.New(ctx, nc, state, cfg, crawler.WithDocuments(index, sink), crawler.WithEmbeddings(embebedorPrueba{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +403,7 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	c, err := crawler.New(ctx, nc, state, configPrueba(), crawler.WithDocuments(index, sink))
+	c, err := crawler.New(ctx, nc, state, configPrueba(), crawler.WithDocuments(index, sink), crawler.WithEmbeddings(embebedorPrueba{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,6 +426,14 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	}
 	cancel()
 
+	sink.mu.Lock()
+	for _, d := range sink.docs {
+		if len(d.Embedding) != 4 || d.EmbeddingModel != "modelo-de-prueba" {
+			t.Errorf("documento %s sin vector o modelo: %d dims, modelo %q", d.CanonicalURL, len(d.Embedding), d.EmbeddingModel)
+		}
+	}
+	sink.mu.Unlock()
+
 	entregados := sink.urls()
 	if !entregados[srv.URL+"/doc"] || !entregados[srv.URL+"/md"] {
 		t.Errorf("faltan documentos entregados: %v", entregados)
@@ -429,5 +450,15 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	}
 	if dup != original {
 		t.Errorf("la copia debe apuntar al original %s; duplicate_of = %q", original, dup)
+	}
+}
+
+func TestRastreoConAlmacenamientoRequiereEmbeddings(t *testing.T) {
+	nc := natstest.Conn(t)
+	pool := storetest.Pool(t)
+	_, err := crawler.New(t.Context(), nc, store.NewCrawlState(pool), configPrueba(),
+		crawler.WithDocuments(store.NewDocuments(pool), newSumidero()))
+	if err == nil {
+		t.Fatal("con almacenamiento y sin embeddings el rastreador no debe arrancar")
 	}
 }

@@ -73,6 +73,11 @@ func TestDecodeExpandeReferenciasDeEntorno(t *testing.T) {
 storage:
   url: https://atlas-storage.example.workers.dev
   token: ${ATLAS_TEST_TOKEN}
+embeddings:
+  base_url: http://127.0.0.1:8081/v1
+  api_key: ${ATLAS_TEST_TOKEN}
+  model: bge-base-en-v1.5
+  dimensions: 768
 admin:
   password_hash: ${ATLAS_TEST_HASH}
 `))
@@ -111,10 +116,14 @@ func TestDecodePasswordEnClaroSeHashea(t *testing.T) {
 
 func TestDecodeValidaciones(t *testing.T) {
 	casos := map[string]string{
-		"storage sin token": "storage:\n  url: https://x.workers.dev\n",
-		"delay inválido":    "crawler:\n  delay: rapido\n",
-		"workers negativos": "crawler:\n  workers: -1\n",
-		"yaml mal formado":  "server: [sin cerrar\n",
+		"storage sin token":          "storage:\n  url: https://x.workers.dev\n",
+		"storage sin embeddings":     "storage:\n  url: https://x.workers.dev\n  token: t\n",
+		"embeddings sin modelo":      "embeddings:\n  base_url: http://x/v1\n  api_key: k\n  dimensions: 768\n",
+		"embeddings sin dimensiones": "embeddings:\n  base_url: http://x/v1\n  api_key: k\n  model: m\n",
+		"embeddings sin clave":       "embeddings:\n  base_url: http://x/v1\n  model: m\n  dimensions: 768\n",
+		"delay inválido":             "crawler:\n  delay: rapido\n",
+		"workers negativos":          "crawler:\n  workers: -1\n",
+		"yaml mal formado":           "server: [sin cerrar\n",
 	}
 	for nombre, yml := range casos {
 		if _, err := decode([]byte(yml)); err == nil {
@@ -138,7 +147,7 @@ func TestLoadLeeArchivoYVariablesDeDotEnv(t *testing.T) {
 	if err := os.WriteFile(envPath, []byte("ATLAS_TEST_LOAD_TOKEN=desde-dotenv\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(yamlPath, []byte("storage:\n  url: https://s.example\n  token: ${ATLAS_TEST_LOAD_TOKEN}\n"), 0600); err != nil {
+	if err := os.WriteFile(yamlPath, []byte("storage:\n  url: https://s.example\n  token: ${ATLAS_TEST_LOAD_TOKEN}\nembeddings:\n  base_url: http://127.0.0.1:8081/v1\n  api_key: ${ATLAS_TEST_LOAD_TOKEN}\n  model: bge-base-en-v1.5\n  dimensions: 768\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ATLAS_ENV_FILE", envPath)
