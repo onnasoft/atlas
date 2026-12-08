@@ -13,7 +13,6 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/onnasoft/atlas/internal/document"
-	"github.com/onnasoft/atlas/internal/embedding"
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
@@ -45,9 +44,8 @@ type Crawler struct {
 	fetcher  *Fetcher
 	limiter  *HostLimiter
 	seeds    *seedStore
-	index    document.Index     // nil: no se procesa contenido
-	sink     document.Sink      // nil: los documentos se procesan pero no se guardan
-	embedder embedding.Provider // calcula el vector de cada documento que se envía
+	index    document.Index // nil: no se procesa contenido
+	sink     document.Sink  // nil: los documentos se procesan pero no se guardan
 
 	mu    sync.RWMutex        // protege scope, hosts y los contadores de páginas
 	scope map[string]struct{} // hosts permitidos: los de las semillas
@@ -92,22 +90,11 @@ func New(ctx context.Context, nc *nats.Conn, state CrawlState, cfg Config, opts 
 	for _, opt := range opts {
 		opt(c)
 	}
-	if c.sink != nil && c.embedder == nil {
-		return nil, errors.New("el almacenamiento requiere un proveedor de embeddings: los vectores los calcula Atlas")
-	}
 	return c, nil
 }
 
 // Option configura opciones opcionales del rastreador.
 type Option func(*Crawler)
-
-// WithEmbeddings indica el proveedor que calcula los vectores de los documentos enviados al almacenamiento.
-// Debe ser el mismo modelo en todo el sistema: de otro modo los vectores no son comparables.
-func WithEmbeddings(p embedding.Provider) Option {
-	return func(c *Crawler) {
-		c.embedder = p
-	}
-}
 
 // WithDocuments activa el procesamiento de contenido: cada página HTML o Markdown se convierte en un
 // documento, se consulta el índice para detectar duplicados y cambios, y los documentos nuevos o
@@ -359,16 +346,6 @@ func (c *Crawler) saveDocument(ctx context.Context, doc document.Document, pageU
 	// Un duplicado nuevo no se envía: el almacenamiento solo guarda el original. Pero si la URL ya
 	// tenía una versión enviada (versión > 1) hay que actualizarla, o quedaría el contenido viejo.
 	if rec.Changed && (rec.DuplicateOf == "" || rec.Version > 1) && c.sink != nil {
-		// El vector lo calcula Atlas, con el mismo modelo que las consultas de búsqueda.
-		vectors, err := c.embedder.Embed(ctx, []string{doc.EmbeddingText()})
-		if err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "embeddings: " + err.Error(), nil
-		}
-		doc.Embedding = vectors[0]
-		doc.EmbeddingModel = c.embedder.Model()
 		if err := c.sink.Put(ctx, doc); err != nil {
 			return "almacenamiento: " + err.Error(), nil
 		}

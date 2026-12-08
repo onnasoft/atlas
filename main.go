@@ -15,7 +15,6 @@ import (
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/document"
-	"github.com/onnasoft/atlas/internal/embedding"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/storage"
 	"github.com/onnasoft/atlas/internal/store"
@@ -44,18 +43,6 @@ func main() {
 		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
 	}
 
-	// Los vectores de los documentos y de las consultas los calcula Atlas, con un único modelo.
-	var embedder embedding.Provider
-	if cfg.Embeddings.BaseURL != "" {
-		e, err := embedding.NewOpenAI(cfg.Embeddings)
-		if err != nil {
-			logger.Default.Error("embeddings inválidos: ", err)
-			os.Exit(1)
-		}
-		embedder = e
-		logger.Default.Info(fmt.Sprintf("embeddings: modelo %s (%d dimensiones) en %s", e.Model(), e.Dimensions(), cfg.Embeddings.BaseURL))
-	}
-
 	// Destino de los documentos procesados: atlas-storage, si está configurado.
 	var sink document.Sink
 	var searcher handlers.Searcher
@@ -68,7 +55,7 @@ func main() {
 
 	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
 	if cfg.CrawlEnabled {
-		c, err := startCrawler(cfg, sink, embedder)
+		c, err := startCrawler(cfg, sink)
 		if err != nil {
 			logger.Default.Error("no se pudo iniciar el rastreador: ", err)
 			os.Exit(1)
@@ -92,7 +79,7 @@ func main() {
 }
 
 // startCrawler conecta con NATS y ejecuta el rastreador en segundo plano.
-func startCrawler(cfg config.Config, sink document.Sink, embedder embedding.Provider) (*crawler.Crawler, error) {
+func startCrawler(cfg config.Config, sink document.Sink) (*crawler.Crawler, error) {
 	ctx := context.Background()
 
 	pool, err := store.Open(ctx, cfg.DatabaseURL)
@@ -105,8 +92,7 @@ func startCrawler(cfg config.Config, sink document.Sink, embedder embedding.Prov
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
 	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl,
-		crawler.WithDocuments(store.NewDocuments(pool), sink),
-		crawler.WithEmbeddings(embedder))
+		crawler.WithDocuments(store.NewDocuments(pool), sink))
 	if err != nil {
 		nc.Close()
 		pool.Close()

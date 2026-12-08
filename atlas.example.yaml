@@ -31,14 +31,6 @@ database:
   # PostgreSQL con el estado del rastreo. Obligatorio si crawler.enabled es true.
   url: ${ATLAS_DATABASE_URL}
 
-embeddings:
-  # Servicio que calcula los vectores (API de OpenAI). Obligatorio si hay storage.url.
-  base_url: "http://127.0.0.1:8081/v1"
-  api_key: ${ATLAS_EMBEDDINGS_API_KEY}
-  model: bge-base-en-v1.5
-  dimensions: 768          # debe coincidir con el índice de Vectorize
-  timeout: 60s
-
 storage:
   url: "https://atlas-storage.<tu-subdominio>.workers.dev"
   token: ${ATLAS_STORAGE_TOKEN}

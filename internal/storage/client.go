@@ -33,16 +33,14 @@ type Document struct {
 // DocumentInput es lo que se envía para crear o actualizar un documento. La identidad es la URL.
 // Chunks, si no es nil, reemplaza los fragmentos guardados; nil los deja como están.
 type DocumentInput struct {
-	URL            string         `json:"url"`
-	Title          string         `json:"title,omitempty"`
-	Content        string         `json:"content"`
-	Metadata       map[string]any `json:"metadata,omitempty"`
-	Version        int            `json:"version,omitempty"`
-	ContentHash    string         `json:"content_hash,omitempty"`
-	DuplicateOf    string         `json:"duplicate_of,omitempty"`
-	Chunks         []ChunkInput   `json:"chunks"`
-	Vector         []float32      `json:"vector"`          // lo calcula Atlas; el servicio no genera embeddings
-	EmbeddingModel string         `json:"embedding_model"` // modelo que produjo Vector
+	URL         string         `json:"url"`
+	Title       string         `json:"title,omitempty"`
+	Content     string         `json:"content"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+	Version     int            `json:"version,omitempty"`
+	ContentHash string         `json:"content_hash,omitempty"`
+	DuplicateOf string         `json:"duplicate_of,omitempty"`
+	Chunks      []ChunkInput   `json:"chunks"`
 }
 
 // ChunkInput es un fragmento de un documento. El ID lo calcula Atlas y es estable.
@@ -56,13 +54,13 @@ type ChunkInput struct {
 
 // Provider es el contrato que cumple cualquier almacenamiento de Atlas: indexar, recuperar, borrar y buscar.
 // Atlas no depende de Cloudflare fuera de este paquete; otra implementación cumple la misma interfaz.
-// El almacenamiento recibe vectores ya calculados: nunca genera embeddings.
+// El almacenamiento genera sus propios vectores con su modelo; Atlas no conoce el modelo.
 type Provider interface {
 	PutDocument(ctx context.Context, in DocumentInput) (PutResult, error)
 	GetDocument(ctx context.Context, id string) (Document, error)
 	DeleteDocument(ctx context.Context, id string) error
-	// Search busca por similitud semántica con el vector de la consulta.
-	Search(ctx context.Context, vector []float32, limit int) ([]search.Hit, error)
+	// Search busca por similitud semántica: el almacenamiento vectoriza la consulta.
+	Search(ctx context.Context, query string, limit int) ([]search.Hit, error)
 	// LexicalSearch busca por texto con ranking BM25, frases y filtros.
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 }
@@ -134,9 +132,8 @@ func (c *Client) DeleteDocument(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/documents/"+id, nil, nil)
 }
 
-// Search busca los documentos más parecidos al vector de una consulta. limit va de 1 a 50.
-// El vector lo calcula Atlas con el mismo modelo que los documentos.
-func (c *Client) Search(ctx context.Context, vector []float32, limit int) ([]search.Hit, error) {
+// Search busca los documentos más parecidos a la consulta. limit va de 1 a 50.
+func (c *Client) Search(ctx context.Context, query string, limit int) ([]search.Hit, error) {
 	var out struct {
 		Results []struct {
 			ID      string  `json:"id"`
@@ -146,7 +143,7 @@ func (c *Client) Search(ctx context.Context, vector []float32, limit int) ([]sea
 			Score   float64 `json:"score"`
 		} `json:"results"`
 	}
-	body := map[string]any{"vector": vector, "limit": limit}
+	body := map[string]any{"query": query, "limit": limit}
 	if err := c.do(ctx, http.MethodPost, "/v1/search", body, &out); err != nil {
 		return nil, err
 	}
@@ -244,16 +241,14 @@ func (c *Client) Put(ctx context.Context, doc document.Document) error {
 		chunks = append(chunks, ChunkInput{ID: ch.ID, Ordinal: ch.Ordinal, Heading: ch.Heading, Text: ch.Text, Hash: ch.Hash})
 	}
 	_, err := c.PutDocument(ctx, DocumentInput{
-		URL:            doc.CanonicalURL,
-		Title:          doc.Title,
-		Content:        doc.Content,
-		Metadata:       meta,
-		Version:        doc.Version,
-		ContentHash:    doc.ContentHash,
-		DuplicateOf:    doc.DuplicateOf,
-		Chunks:         chunks, // siempre presente: una lista vacía borra los fragmentos anteriores
-		Vector:         doc.Embedding,
-		EmbeddingModel: doc.EmbeddingModel,
+		URL:         doc.CanonicalURL,
+		Title:       doc.Title,
+		Content:     doc.Content,
+		Metadata:    meta,
+		Version:     doc.Version,
+		ContentHash: doc.ContentHash,
+		DuplicateOf: doc.DuplicateOf,
+		Chunks:      chunks, // siempre presente: una lista vacía borra los fragmentos anteriores
 	})
 	return err
 }

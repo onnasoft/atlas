@@ -17,7 +17,6 @@ import (
 
 	"github.com/onnasoft/atlas/internal/auth"
 	"github.com/onnasoft/atlas/internal/crawler"
-	"github.com/onnasoft/atlas/internal/embedding"
 )
 
 // DefaultFile es el archivo de configuración que se busca en el directorio de trabajo.
@@ -37,9 +36,6 @@ type Config struct {
 
 	StorageURL   string // vacío: no se usa el servicio de almacenamiento
 	StorageToken string
-
-	// Embeddings: Atlas calcula los vectores con este servicio (API de OpenAI). Vacío: no hay embeddings.
-	Embeddings embedding.Config
 
 	DatabaseURL string // PostgreSQL con el estado del rastreo; obligatorio si el rastreador está activo
 }
@@ -76,13 +72,6 @@ type file struct {
 		URL   string `yaml:"url"`
 		Token string `yaml:"token"`
 	} `yaml:"storage"`
-	Embeddings struct {
-		BaseURL    string `yaml:"base_url"`
-		APIKey     string `yaml:"api_key"`
-		Model      string `yaml:"model"`
-		Dimensions int    `yaml:"dimensions"`
-		Timeout    string `yaml:"timeout"`
-	} `yaml:"embeddings"`
 	Database struct {
 		URL string `yaml:"url"`
 	} `yaml:"database"`
@@ -102,7 +91,6 @@ func defaultFile() file {
 	f.Crawler.MaxAttempts = 5
 	f.Crawler.Lease = "5m"
 	f.Crawler.DispatchBatch = 100
-	f.Embeddings.Timeout = "60s"
 	return f
 }
 
@@ -158,25 +146,6 @@ func (f file) toConfig() (Config, error) {
 
 	if cfg.StorageURL != "" && cfg.StorageToken == "" {
 		return Config{}, errors.New("storage.url requiere storage.token (usa ${ATLAS_STORAGE_TOKEN})")
-	}
-	embTimeout, err := parseDuration("embeddings.timeout", f.Embeddings.Timeout)
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.Embeddings = embedding.Config{
-		BaseURL:    strings.TrimSpace(f.Embeddings.BaseURL),
-		APIKey:     strings.TrimSpace(f.Embeddings.APIKey),
-		Model:      strings.TrimSpace(f.Embeddings.Model),
-		Dimensions: f.Embeddings.Dimensions,
-		Timeout:    embTimeout,
-	}
-	if cfg.Embeddings.BaseURL != "" {
-		if err := cfg.Embeddings.Validate(); err != nil {
-			return Config{}, fmt.Errorf("%w (usa ${ATLAS_EMBEDDINGS_API_KEY} para api_key)", err)
-		}
-	}
-	if cfg.StorageURL != "" && cfg.Embeddings.BaseURL == "" {
-		return Config{}, errors.New("storage.url requiere embeddings.base_url: los vectores los calcula Atlas, no el almacenamiento")
 	}
 	if f.Crawler.MaxDepth < 0 || f.Crawler.MaxPagesPerHost < 0 || f.Crawler.Workers < 0 {
 		return Config{}, errors.New("crawler: max_depth, max_pages_per_host y workers no pueden ser negativos")
