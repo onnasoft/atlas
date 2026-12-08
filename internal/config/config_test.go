@@ -40,6 +40,8 @@ crawler:
   max_depth: 5
   delay: 500ms
   workers: 8
+database:
+  url: postgres://atlas@db.internal/atlas
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -150,5 +152,18 @@ func TestLoadLeeArchivoYVariablesDeDotEnv(t *testing.T) {
 	}
 	if cfg.StorageToken != "desde-dotenv" || !strings.HasPrefix(cfg.StorageURL, "https://") {
 		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestDecodeRastreadorRequiereBaseDeDatos(t *testing.T) {
+	if _, err := decode([]byte("crawler:\n  enabled: true\n")); err == nil {
+		t.Error("crawler.enabled sin database.url debe fallar")
+	}
+	cfg, err := decode([]byte("crawler:\n  enabled: true\ndatabase:\n  url: postgres://x@h/db\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DatabaseURL != "postgres://x@h/db" || cfg.Crawl.Lease != 5*time.Minute || cfg.Crawl.MaxAttempts != 5 {
+		t.Errorf("cfg = %+v / %+v", cfg, cfg.Crawl)
 	}
 }

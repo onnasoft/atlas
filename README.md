@@ -105,12 +105,12 @@ The architecture is intentionally designed to evolve without requiring every com
 
 ### Phase 2 — Persistence and scheduling
 - [ ] Define persistence contracts for crawl state, documents, and index records.
-- [ ] Implement persistent crawling state and URL deduplication.
-- [ ] Track URL processing states.
-- [ ] Implement retries and backoff.
-- [ ] Recover abandoned jobs.
-- [ ] Schedule incremental revisits.
-- [ ] Keep the crawling queue on NATS JetStream; do not couple it to the document storage provider.
+- [x] Implement persistent crawling state and URL deduplication.
+- [x] Track URL processing states.
+- [x] Implement retries and backoff.
+- [x] Recover abandoned jobs.
+- [x] Schedule incremental revisits.
+- [x] Keep the crawling queue on NATS JetStream; do not couple it to the document storage provider.
 
 ### Phase 3 — Content processing
 - [ ] Implement HTML content extraction.
@@ -274,22 +274,41 @@ make test
 
 ## Crawler
 
-The crawler keeps its URL queue in **NATS JetStream**: every URL to process is published to the `atlas.crawl.urls` subject of the `ATLAS_CRAWL` stream, and workers consume it with explicit acknowledgements. Failed tasks are redelivered up to 5 times. This queue is separate from document storage and search indexes.
+The crawler has two parts with separate responsibilities:
 
-Start a local NATS server with JetStream (requires Docker):
+- **PostgreSQL** holds the state of every URL (`crawl_urls`): its state, attempts, next run time, ETag and `Last-Modified`. It is the source of truth for deduplication, retries and revisits, so state survives restarts.
+- **NATS JetStream** carries the work: the scheduler publishes each due URL as a dispatch on the `atlas.crawl.urls` subject of the `ATLAS_CRAWL` stream, and workers consume it. The queue does not know about document storage.
+
+The scheduler runs every second. It returns abandoned dispatches (expired leases) to `pending`, then claims the due URLs, marks them `in_flight` with a lease, and publishes them.
+
+### URL states
+
+| State | Meaning |
+|---|---|
+| `pending` | Waiting to be dispatched. |
+| `in_flight` | Dispatched; the worker holds a lease. If the lease expires, the scheduler returns the URL to `pending`. |
+| `done` | Processed. It is revisited after `crawler.revisit_interval`. |
+| `failed` | Transient error (network, 429, 5xx). Retried with exponential backoff: 30 s, doubling, capped at 1 h. |
+| `dead` | Failed `crawler.max_attempts` times. Not retried. |
+| `skipped` | Discarded by policy: outside scope, blocked by `robots.txt`, 404/410, page limit, redirect to another host. |
+
+Revisits are incremental: Atlas sends `If-None-Match` and `If-Modified-Since`, and a `304 Not Modified` response marks the page `done` without processing its links again.
+
+Start a local NATS server with JetStream and a PostgreSQL database (both require Docker):
 
 ```bash
-make nats
+make nats       # NATS en el puerto 4222
+make postgres   # PostgreSQL 16 en el puerto 5433
 ```
 
-Then enable the crawler in `atlas.yaml`:
+`make postgres` uses port 5433 so it does not clash with a PostgreSQL server already listening on 5432. Put the connection string in `.env` (see `.env.example`), then enable the crawler in `atlas.yaml`:
 
 ```yaml
 crawler:
   enabled: true
 ```
 
-Then run `make run`, sign in to the admin panel, and add the sites to crawl (see below).
+Then run `make run`, sign in to the admin panel, and add the sites to crawl (see below). Migrations run automatically at startup.
 
 ### Managing crawl seeds
 
@@ -308,14 +327,19 @@ Queued URLs from a removed host are discarded when they are processed.
 | Key | Default | Description |
 |---|---|---|
 | `nats.url` | `nats://127.0.0.1:4222` | NATS server with JetStream. |
+| `database.url` | — | PostgreSQL connection string. Required when the crawler is enabled. |
 | `crawler.enabled` | `false` | Starts the crawler. |
 | `crawler.user_agent` | `AtlasBot/0.1 (+https://github.com/onnasoft/atlas)` | Sent on every request and used to match `robots.txt` groups. |
 | `crawler.max_depth` | `3` | Maximum link hops from a seed or sitemap. |
-| `crawler.max_pages_per_host` | `1000` | Pages downloaded per host. |
+| `crawler.max_pages_per_host` | `1000` | Pages downloaded per host in one run. |
 | `crawler.delay` | `1s` | Minimum wait between requests to the same host. A larger `Crawl-delay` from `robots.txt` wins. |
 | `crawler.workers` | `4` | Tasks processed in parallel. |
+| `crawler.revisit_interval` | `24h` | How often a processed page is visited again. |
+| `crawler.max_attempts` | `5` | Failed attempts before a URL is marked `dead`. |
+| `crawler.lease` | `5m` | How long a worker may hold a dispatch before the scheduler reclaims it. |
+| `crawler.dispatch_batch` | `100` | URLs dispatched per scheduler cycle. |
 
-Limitations for now: the set of seen URLs lives in memory for each run (persistent crawl-state storage is planned for Phase 2), `.xml.gz` sitemaps are not decompressed, and only `<a href>` links are followed. After a restart, the seeds are queued again, so pages may be fetched twice until Phase 2 adds persistence.
+Limitations for now: `.xml.gz` sitemaps are not decompressed, only `<a href>` links are followed, and the per-host page limit counts within a single run. If the NATS server stops after a worker received a message but before it was acknowledged, JetStream redelivers it after 2 minutes; the state in PostgreSQL keeps the result consistent.
 
 ## Storage service
 

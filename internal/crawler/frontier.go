@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -26,23 +25,21 @@ const (
 	maxDeliver   = 5
 )
 
-// Task es una URL pendiente de procesar.
+// Task es un despacho de una URL. Dispatch identifica el despacho: un worker que reciba un Task de
+// un despacho que ya no es el vigente lo descarta.
 type Task struct {
-	URL    string `json:"url"`    // ya normalizada
-	Depth  int    `json:"depth"`  // saltos desde una semilla o un sitemap
-	Source string `json:"source"` // "seed", "sitemap" o "link"
+	URL      string `json:"url"`      // ya normalizada
+	Depth    int    `json:"depth"`    // saltos desde una semilla o un sitemap
+	Source   string `json:"source"`   // "seed", "sitemap" o "link"
+	Attempt  int    `json:"attempt"`  // número de intento en CrawlState
+	Dispatch string `json:"dispatch"` // identificador único del despacho
 }
 
-// Frontier es la cola de URLs pendientes sobre NATS JetStream. El stream es de tipo work queue:
-// cada mensaje lo recibe un único worker y se borra al confirmarse.
-//
-// La deduplicación en memoria cubre una sola ejecución; JetStream además descarta duplicados
-// durante su ventana de Nats-Msg-Id (2 minutos por defecto). La persistencia de las URLs vistas
-// llegará con PostgreSQL en la fase 2.
+// Frontier es la cola de trabajo sobre NATS JetStream. El stream es de tipo work queue: cada mensaje
+// lo recibe un único worker y se borra al confirmarse. El estado de cada URL no vive aquí: vive en
+// CrawlState; la cola solo transporta intentos despachados.
 type Frontier struct {
-	js   jetstream.JetStream
-	mu   sync.Mutex
-	seen map[string]struct{}
+	js jetstream.JetStream
 }
 
 // NewFrontier crea o actualiza el stream de la cola en el servidor NATS conectado por nc.
@@ -59,37 +56,21 @@ func NewFrontier(ctx context.Context, nc *nats.Conn) (*Frontier, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stream %s: %w", StreamName, err)
 	}
-	return &Frontier{js: js, seen: make(map[string]struct{})}, nil
+	return &Frontier{js: js}, nil
 }
 
-// Enqueue publica t si su URL no se había encolado en esta ejecución. Devuelve false si ya estaba.
-// t.URL debe venir normalizada con Normalize.
-func (f *Frontier) Enqueue(ctx context.Context, t Task) (bool, error) {
-	f.mu.Lock()
-	if _, ok := f.seen[t.URL]; ok {
-		f.mu.Unlock()
-		return false, nil
-	}
-	f.seen[t.URL] = struct{}{}
-	f.mu.Unlock()
-
+// Publish encola un despacho. El identificador del mensaje incluye el despacho, así una revisita o un
+// reintento legítimo no lo descarta la ventana de deduplicación de JetStream.
+func (f *Frontier) Publish(ctx context.Context, t Task) error {
 	data, err := json.Marshal(t)
 	if err != nil {
-		f.forget(t.URL)
-		return false, err
+		return err
 	}
-	sum := sha256.Sum256([]byte(t.URL))
+	sum := sha256.Sum256([]byte(t.URL + "#" + t.Dispatch))
 	if _, err := f.js.Publish(ctx, SubjectURLs, data, jetstream.WithMsgID(hex.EncodeToString(sum[:]))); err != nil {
-		f.forget(t.URL)
-		return false, fmt.Errorf("publicar %s: %w", t.URL, err)
+		return fmt.Errorf("publicar %s: %w", t.URL, err)
 	}
-	return true, nil
-}
-
-func (f *Frontier) forget(url string) {
-	f.mu.Lock()
-	delete(f.seen, url)
-	f.mu.Unlock()
+	return nil
 }
 
 // Consume entrega las tareas a handle con 'workers' goroutines hasta que ctx termine.

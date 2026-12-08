@@ -1,4 +1,4 @@
-package crawler
+package crawler_test
 
 import (
 	"context"
@@ -10,70 +10,11 @@ import (
 	"testing"
 	"time"
 
-	natsserver "github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
+	"github.com/onnasoft/atlas/internal/crawler"
+	"github.com/onnasoft/atlas/internal/natstest"
+	"github.com/onnasoft/atlas/internal/store"
+	"github.com/onnasoft/atlas/internal/storetest"
 )
-
-// startNATS levanta un servidor NATS con JetStream en un puerto libre y devuelve un cliente conectado.
-func startNATS(t *testing.T) *nats.Conn {
-	t.Helper()
-	s, err := natsserver.NewServer(&natsserver.Options{
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		Port:      -1,
-		NoLog:     true,
-		NoSigs:    true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go s.Start()
-	if !s.ReadyForConnections(5 * time.Second) {
-		t.Fatal("el servidor NATS no arrancó")
-	}
-	t.Cleanup(s.Shutdown)
-
-	nc, err := nats.Connect(s.ClientURL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(nc.Close)
-	return nc
-}
-
-func TestFrontierDeduplicaYEntrega(t *testing.T) {
-	nc := startNATS(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	f, err := NewFrontier(ctx, nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task := Task{URL: "https://example.org/", Depth: 0, Source: "seed"}
-	if ok, err := f.Enqueue(ctx, task); err != nil || !ok {
-		t.Fatalf("primer Enqueue = %v, %v; quiero true, nil", ok, err)
-	}
-	if ok, _ := f.Enqueue(ctx, task); ok {
-		t.Fatal("el segundo Enqueue de la misma URL debía devolver false")
-	}
-
-	entregas := make(chan Task, 4)
-	go func() {
-		_ = f.Consume(ctx, 1, func(_ context.Context, t Task) error {
-			entregas <- t
-			return nil
-		})
-	}()
-	select {
-	case got := <-entregas:
-		if got != task {
-			t.Errorf("entregado %+v, quiero %+v", got, task)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("la tarea no llegó al consumidor")
-	}
-}
 
 // sitio es un servidor de prueba con robots.txt, un sitemap y páginas enlazadas entre sí.
 func sitio(t *testing.T) (*httptest.Server, *visitas) {
@@ -99,6 +40,8 @@ func sitio(t *testing.T) (*httptest.Server, *visitas) {
 			page(w, `<p>sin enlaces</p>`)
 		case "/privado/secreto", "/privado/x":
 			page(w, `<p>no debería verse</p>`)
+		case "/roto":
+			w.WriteHeader(http.StatusNotFound)
 		default:
 			http.NotFound(w, r)
 		}
@@ -133,19 +76,28 @@ func (v *visitas) snapshot() map[string]int {
 	return out
 }
 
-func TestCrawlerExtremoAExtremo(t *testing.T) {
-	srv, v := sitio(t)
-	nc := startNATS(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	c, err := New(ctx, nc, Config{
+func configPrueba() crawler.Config {
+	return crawler.Config{
 		UserAgent:       "AtlasTest/1.0",
 		MaxDepth:        5,
 		MaxPagesPerHost: 100,
 		DelayPerHost:    0,
 		Workers:         2,
-	})
+		RevisitInterval: time.Hour,
+		MaxAttempts:     3,
+		Lease:           time.Minute,
+		DispatchBatch:   50,
+	}
+}
+
+func TestRastreoExtremoAExtremo(t *testing.T) {
+	srv, v := sitio(t)
+	nc := natstest.Conn(t)
+	state := store.NewCrawlState(storetest.Pool(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	c, err := crawler.New(ctx, nc, state, configPrueba())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +106,6 @@ func TestCrawlerExtremoAExtremo(t *testing.T) {
 	}
 	go func() { _ = c.Run(ctx) }()
 
-	// Esperamos a que aparezcan todas las páginas permitidas y luego un rato de silencio.
 	esperadas := []string{"/", "/a", "/b", "/c"}
 	deadline := time.Now().Add(20 * time.Second)
 	for !todas(v.snapshot(), esperadas) {
@@ -177,26 +128,77 @@ func TestCrawlerExtremoAExtremo(t *testing.T) {
 			t.Errorf("%s se pidió %d veces; quiero 1 (deduplicación)", path, conteo[path])
 		}
 	}
+
+	rec, err := state.Get(context.Background(), srv.URL+"/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != crawler.StateDone {
+		t.Errorf("estado de /a = %+v", rec)
+	}
+	if rec.NextRunAt.Before(time.Now().Add(30 * time.Minute)) {
+		t.Errorf("la revisita de /a debe programarse para dentro de una hora, es %v", rec.NextRunAt)
+	}
 }
 
-func todas(conteo map[string]int, paths []string) bool {
-	for _, p := range paths {
-		if conteo[p] == 0 {
-			return false
+func TestRastreoReintentaConBackoff(t *testing.T) {
+	// Un 500 deja la URL en failed con backoff; no se reintenta de inmediato.
+	var mu sync.Mutex
+	pedidos := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			return
 		}
+		mu.Lock()
+		pedidos++
+		mu.Unlock()
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	nc := natstest.Conn(t)
+	state := store.NewCrawlState(storetest.Pool(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	cfg := configPrueba()
+	cfg.MaxAttempts = 2
+	c, err := crawler.New(ctx, nc, state, cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return true
+	if _, err := c.AddSeed(ctx, srv.URL+"/roto"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = c.Run(ctx) }()
+
+	// Los reintentos tienen backoff de 30 s; esta prueba solo comprueba el primer fallo.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		rec, err := state.Get(context.Background(), srv.URL+"/roto")
+		if err == nil && rec.State == crawler.StateFailed && rec.Attempts == 1 {
+			if rec.LastStatus != 500 || rec.NextRunAt.Before(time.Now().Add(20*time.Second)) {
+				t.Errorf("tras el primer fallo: %+v", rec)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("la URL no pasó a failed; último estado: %+v (err %v)", rec, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func TestSemillasCiclo(t *testing.T) {
-	nc := startNATS(t)
+	nc := natstest.Conn(t)
 	ctx := t.Context()
-	c, err := New(ctx, nc, Config{UserAgent: "AtlasTest/1.0", MaxDepth: 2, MaxPagesPerHost: 10, Workers: 1})
+	state := store.NewCrawlState(storetest.Pool(t))
+	c, err := crawler.New(ctx, nc, state, configPrueba())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := c.AddSeed(ctx, "ftp://no-http.org/"); err != ErrInvalidSeed {
+	if _, err := c.AddSeed(ctx, "ftp://no-http.org/"); err != crawler.ErrInvalidSeed {
 		t.Errorf("URL inválida: err = %v, quiero ErrInvalidSeed", err)
 	}
 	seed, err := c.AddSeed(ctx, "https://Docs.Example.com:443/guia/")
@@ -206,33 +208,37 @@ func TestSemillasCiclo(t *testing.T) {
 	if seed.Host != "docs.example.com" || seed.URL != "https://docs.example.com/guia/" {
 		t.Errorf("semilla = %+v", seed)
 	}
-	if _, err := c.AddSeed(ctx, "https://docs.example.com/otra"); err != ErrSeedExists {
+	if _, err := c.AddSeed(ctx, "https://docs.example.com/otra"); err != crawler.ErrSeedExists {
 		t.Errorf("host repetido: err = %v, quiero ErrSeedExists", err)
 	}
-	if !c.inScope("docs.example.com") {
-		t.Error("el host de la semilla debe estar en alcance")
-	}
 
-	// Las semillas sobreviven a un nuevo rastreador conectado al mismo NATS.
-	c2, err := New(ctx, nc, Config{UserAgent: "AtlasTest/1.0", MaxDepth: 2, Workers: 1})
+	// Las semillas sobreviven a un nuevo rastreador conectado al mismo NATS y a la misma base.
+	c2, err := crawler.New(ctx, nc, state, configPrueba())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c2.inScope("docs.example.com") {
-		t.Error("tras reiniciar, la semilla debe seguir en alcance")
+	lista, err := c2.ListSeeds(ctx)
+	if err != nil || len(lista) != 1 {
+		t.Errorf("tras reiniciar, ListSeeds = %v, %v", lista, err)
 	}
 
 	if err := c.RemoveSeed(ctx, "docs.example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if c.inScope("docs.example.com") {
-		t.Error("tras quitarla, el host ya no debe estar en alcance")
-	}
-	if err := c.RemoveSeed(ctx, "docs.example.com"); err != ErrSeedNotFound {
+	if err := c.RemoveSeed(ctx, "docs.example.com"); err != crawler.ErrSeedNotFound {
 		t.Errorf("quitar dos veces: err = %v, quiero ErrSeedNotFound", err)
 	}
-	lista, err := c.ListSeeds(ctx)
+	lista, err = c.ListSeeds(ctx)
 	if err != nil || len(lista) != 0 {
 		t.Errorf("ListSeeds = %v, %v; quiero vacío", lista, err)
 	}
+}
+
+func todas(conteo map[string]int, paths []string) bool {
+	for _, p := range paths {
+		if conteo[p] == 0 {
+			return false
+		}
+	}
+	return true
 }

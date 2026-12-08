@@ -3,6 +3,7 @@ package crawler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"strings"
@@ -14,21 +15,30 @@ import (
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
-// maxSitemapDocs limita cuántos sitemaps se leen por host, contando los hijos de un índice.
-const maxSitemapDocs = 20
+const (
+	// maxSitemapDocs limita cuántos sitemaps se leen por host, contando los hijos de un índice.
+	maxSitemapDocs = 20
+	// dispatchInterval es cada cuánto el planificador busca URLs vencidas.
+	dispatchInterval = time.Second
+)
 
 // Config controla el rastreo.
 type Config struct {
 	UserAgent       string        // se envía en cada petición y se usa para robots.txt
 	MaxDepth        int           // saltos máximos desde una semilla
-	MaxPagesPerHost int           // páginas máximas que se descargan por host
+	MaxPagesPerHost int           // páginas máximas que se descargan por host en esta ejecución
 	DelayPerHost    time.Duration // espera mínima entre peticiones a un mismo host
 	Workers         int           // tareas procesadas en paralelo
+	RevisitInterval time.Duration // cada cuánto se vuelve a visitar una página ya procesada
+	MaxAttempts     int           // intentos antes de marcar una URL como dead
+	Lease           time.Duration // tiempo que un worker tiene para terminar un intento
+	DispatchBatch   int           // URLs despachadas por ciclo del planificador
 }
 
-// Crawler coordina la cola, las descargas y la política de cada host.
+// Crawler coordina el estado persistente, la cola, las descargas y la política de cada host.
 type Crawler struct {
 	cfg      Config
+	state    CrawlState
 	frontier *Frontier
 	fetcher  *Fetcher
 	limiter  *HostLimiter
@@ -46,9 +56,9 @@ type hostState struct {
 	pages  int
 }
 
-// New conecta el rastreador a NATS: crea la cola y el almacén de semillas, y carga el alcance
-// con las semillas que ya existen de ejecuciones anteriores.
-func New(ctx context.Context, nc *nats.Conn, cfg Config) (*Crawler, error) {
+// New conecta el rastreador: la cola y el almacén de semillas viven en NATS; el estado de las URLs
+// lo guarda state. Carga el alcance con las semillas que ya existen de ejecuciones anteriores.
+func New(ctx context.Context, nc *nats.Conn, state CrawlState, cfg Config) (*Crawler, error) {
 	frontier, err := NewFrontier(ctx, nc)
 	if err != nil {
 		return nil, err
@@ -59,6 +69,7 @@ func New(ctx context.Context, nc *nats.Conn, cfg Config) (*Crawler, error) {
 	}
 	c := &Crawler{
 		cfg:      cfg,
+		state:    state,
 		frontier: frontier,
 		fetcher:  NewFetcher(cfg.UserAgent),
 		limiter:  NewHostLimiter(),
@@ -76,8 +87,8 @@ func New(ctx context.Context, nc *nats.Conn, cfg Config) (*Crawler, error) {
 	return c, nil
 }
 
-// AddSeed añade un host al alcance y encola su URL. Guarda la semilla antes de encolarla: si la
-// publicación falla, la semilla queda guardada y se encolará al reiniciar.
+// AddSeed añade un host al alcance y registra su URL como pendiente. La semilla se guarda antes de
+// registrarla: si el registro falla, la semilla queda guardada y se registrará al reiniciar.
 func (c *Crawler) AddSeed(ctx context.Context, raw string) (Seed, error) {
 	u, err := Normalize(raw)
 	if err != nil {
@@ -92,13 +103,13 @@ func (c *Crawler) AddSeed(ctx context.Context, raw string) (Seed, error) {
 	c.scope[seed.Host] = struct{}{}
 	c.mu.Unlock()
 
-	if _, err := c.enqueue(ctx, seed.URL, 0, "seed"); err != nil {
+	if err := c.state.Discover(ctx, seed.URL, seed.Host, 0, "seed", time.Now()); err != nil {
 		return seed, err
 	}
 	return seed, nil
 }
 
-// RemoveSeed quita un host del alcance. Las URLs de ese host que sigan en la cola se descartan al procesarse.
+// RemoveSeed quita un host del alcance. Sus URLs pendientes pasan a skipped.
 func (c *Crawler) RemoveSeed(ctx context.Context, host string) error {
 	host = strings.ToLower(host)
 	if err := c.seeds.delete(ctx, host); err != nil {
@@ -107,7 +118,7 @@ func (c *Crawler) RemoveSeed(ctx context.Context, host string) error {
 	c.mu.Lock()
 	delete(c.scope, host)
 	c.mu.Unlock()
-	return nil
+	return c.state.SkipHost(ctx, host)
 }
 
 // ListSeeds devuelve las semillas guardadas.
@@ -115,85 +126,181 @@ func (c *Crawler) ListSeeds(ctx context.Context) ([]Seed, error) {
 	return c.seeds.list(ctx)
 }
 
-// Run encola las semillas guardadas y procesa la cola hasta que ctx termine.
+// Run registra las semillas, despacha las URLs vencidas y procesa la cola hasta que ctx termine.
 func (c *Crawler) Run(ctx context.Context) error {
 	seeds, err := c.seeds.list(ctx)
 	if err != nil {
 		return err
 	}
 	for _, s := range seeds {
-		if _, err := c.enqueue(ctx, s.URL, 0, "seed"); err != nil {
+		if err := c.state.Discover(ctx, s.URL, s.Host, 0, "seed", time.Now()); err != nil {
 			return err
 		}
 	}
+
+	go c.dispatchLoop(ctx)
 	return c.frontier.Consume(ctx, c.cfg.Workers, c.handle)
 }
 
-// enqueue normaliza raw y la encola si está dentro del alcance y de la profundidad máxima.
-// Los enlaces inválidos o fuera de alcance se ignoran sin error.
-func (c *Crawler) enqueue(ctx context.Context, raw string, depth int, source string) (bool, error) {
-	if depth > c.cfg.MaxDepth {
-		return false, nil
+// dispatchLoop es el planificador: recupera intentos abandonados y despacha las URLs vencidas.
+func (c *Crawler) dispatchLoop(ctx context.Context) {
+	ticker := time.NewTicker(dispatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.dispatchOnce(ctx)
+		}
 	}
-	u, err := Normalize(raw)
-	if err != nil || !c.inScope(u.Host) {
-		return false, nil
-	}
-	return c.frontier.Enqueue(ctx, Task{URL: u.String(), Depth: depth, Source: source})
 }
 
-// handle procesa una tarea: comprueba alcance y robots.txt, descarga la página y encola sus enlaces.
-// Un error devuelto hace que la tarea se reintente; los descartes normales devuelven nil.
+func (c *Crawler) dispatchOnce(ctx context.Context) {
+	now := time.Now()
+	if n, err := c.state.RecoverExpired(ctx, now); err != nil {
+		logger.Default.Error("recuperando intentos abandonados: ", err)
+	} else if n > 0 {
+		logger.Default.Warning(fmt.Sprintf("%d intento(s) abandonado(s) devueltos a la cola", n))
+	}
+
+	claimed, err := c.state.ClaimDue(ctx, now, c.cfg.Lease, c.cfg.DispatchBatch)
+	if err != nil {
+		logger.Default.Error("despachando URLs: ", err)
+		return
+	}
+	for _, r := range claimed {
+		t := Task{URL: r.URL, Depth: r.Depth, Source: r.Source, Attempt: r.Attempts, Dispatch: r.DispatchID}
+		// Si la publicación falla, la URL queda in_flight hasta que venza el lease y se recupera sola.
+		if err := c.frontier.Publish(ctx, t); err != nil && ctx.Err() == nil {
+			logger.Default.With("url", r.URL).Warning(fmt.Sprint("no se pudo publicar: ", err))
+		}
+	}
+}
+
+// handle procesa un intento despachado. Los errores de descarga son resultados del intento (se
+// reintentan con backoff desde el estado); un error devuelto aquí solo indica fallo de infraestructura.
 func (c *Crawler) handle(ctx context.Context, t Task) error {
-	u, err := Normalize(t.URL)
-	if err != nil || !c.inScope(u.Host) {
+	rec, err := c.state.Get(ctx, t.URL)
+	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
-	log := logger.Default.With("url", u.String())
-
-	st := c.state(u.Host)
-	robots, err := c.robotsFor(ctx, u.Scheme, u.Host, st)
 	if err != nil {
 		return err
 	}
-	if !robots.Allowed(c.cfg.UserAgent, u.RequestURI()) {
-		log.Debug("bloqueada por robots.txt")
+	if rec.State != StateInFlight || rec.DispatchID != t.Dispatch {
+		return nil // despacho obsoleto: ya fue reemplazado o completado
+	}
+
+	out, err := c.process(ctx, rec)
+	if err != nil {
+		return err // solo ocurre si ctx termina; el lease recuperará la URL
+	}
+	if out.State == StateFailed && rec.Attempts >= c.cfg.MaxAttempts {
+		out.State = StateDead
+		out.NextRunAt = time.Time{}
+	}
+	if out.State == StateFailed {
+		out.NextRunAt = time.Now().Add(Backoff(rec.Attempts))
+	}
+
+	err = c.state.Complete(ctx, rec.URL, rec.DispatchID, out)
+	if errors.Is(err, ErrStaleAttempt) {
 		return nil
 	}
+	return err
+}
+
+// process descarga la página de un intento y devuelve su resultado.
+func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
+	now := time.Now()
+	skip := func(reason string) (Outcome, error) {
+		return Outcome{State: StateSkipped, Reason: reason}, nil
+	}
+	fail := func(status int, reason string) (Outcome, error) {
+		return Outcome{State: StateFailed, HTTPStatus: status, Reason: reason, FetchedAt: now}, nil
+	}
+
+	u, err := Normalize(rec.URL)
+	if err != nil {
+		return skip("URL no válida")
+	}
+	if !c.inScope(u.Host) {
+		return skip("fuera del alcance del rastreo")
+	}
+
+	st := c.hostStateFor(u.Host)
+	robots, err := c.robotsFor(ctx, u.Scheme, u.Host, st)
+	if err != nil {
+		if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
+		}
+		return fail(0, "robots.txt: "+err.Error())
+	}
+	if !robots.Allowed(c.cfg.UserAgent, u.RequestURI()) {
+		return skip("bloqueada por robots.txt")
+	}
 	if !c.reservePage(st) {
-		log.Debug("límite de páginas del host alcanzado")
-		return nil
+		return skip("límite de páginas del host en esta ejecución")
 	}
 
 	if err := c.limiter.Wait(ctx, u.Host, c.delayFor(robots)); err != nil {
-		return err
+		return Outcome{}, err
 	}
-	resp, err := c.fetcher.Get(ctx, u.String())
+	resp, err := c.fetcher.GetConditional(ctx, u.String(), rec.ETag, rec.LastModified)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
+		}
+		return fail(0, err.Error())
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		log.Debug(fmt.Sprintf("estado HTTP %d", resp.StatusCode))
-		return nil
+
+	revisit := now.Add(c.cfg.RevisitInterval)
+	switch {
+	case resp.StatusCode == 304:
+		// Sin cambios desde la última visita: los enlaces ya se registraron entonces.
+		return Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: 304, FetchedAt: now,
+			ETag: rec.ETag, LastModified: rec.LastModified}, nil
+	case resp.StatusCode == 404 || resp.StatusCode == 410:
+		return skip(fmt.Sprintf("HTTP %d", resp.StatusCode))
+	case resp.StatusCode == 429 || resp.StatusCode >= 500:
+		return fail(resp.StatusCode, fmt.Sprintf("HTTP %d", resp.StatusCode))
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		return skip(fmt.Sprintf("HTTP %d", resp.StatusCode))
 	}
+
+	out := Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: resp.StatusCode, FetchedAt: now,
+		ETag: resp.ETag, LastModified: resp.LastModified}
 	if !isHTML(resp.ContentType) {
-		return nil
+		return out, nil
 	}
 	if resp.URL.Host != u.Host {
 		// Una redirección a otro host se procesará como una URL nueva, con su propia política.
-		log.Debug("redirigida a otro host: " + resp.URL.Host)
-		return nil
+		return skip("redirigida a otro host: " + resp.URL.Host)
 	}
 
 	for _, link := range ExtractLinks(resp.URL, bytes.NewReader(resp.Body)) {
-		if _, err := c.enqueue(ctx, link, t.Depth+1, "link"); err != nil {
-			return err
+		if err := c.discover(ctx, link, rec.Depth+1, "link"); err != nil {
+			return Outcome{}, err
 		}
 	}
-	return nil
+	return out, nil
 }
 
-// robotsFor devuelve el robots.txt de host. La primera vez lo descarga y, de paso, encola sus sitemaps.
+// discover registra raw como pendiente si está dentro del alcance y de la profundidad máxima.
+// Los enlaces inválidos o fuera de alcance se ignoran sin error.
+func (c *Crawler) discover(ctx context.Context, raw string, depth int, source string) error {
+	if depth > c.cfg.MaxDepth {
+		return nil
+	}
+	u, err := Normalize(raw)
+	if err != nil || !c.inScope(u.Host) {
+		return nil
+	}
+	return c.state.Discover(ctx, u.String(), u.Host, depth, source, time.Now())
+}
+
+// robotsFor devuelve el robots.txt de host. La primera vez lo descarga y, de paso, registra sus sitemaps.
 func (c *Crawler) robotsFor(ctx context.Context, scheme, host string, st *hostState) (*Robots, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -224,7 +331,7 @@ func (c *Crawler) robotsFor(ctx context.Context, scheme, host string, st *hostSt
 	return r, nil
 }
 
-// discoverSitemaps lee los sitemaps de robots.txt (o /sitemap.xml) y encola sus páginas en profundidad 0.
+// discoverSitemaps lee los sitemaps de robots.txt (o /sitemap.xml) y registra sus páginas en profundidad 0.
 func (c *Crawler) discoverSitemaps(ctx context.Context, scheme, host string, r *Robots) {
 	queue := r.Sitemaps
 	if len(queue) == 0 {
@@ -254,15 +361,15 @@ func (c *Crawler) discoverSitemaps(ctx context.Context, scheme, host string, r *
 		}
 		queue = append(queue, children...)
 		for _, p := range pages {
-			if _, err := c.enqueue(ctx, p, 0, "sitemap"); err != nil {
-				logger.Default.With("sitemap", raw).Warning(fmt.Sprint("no se pudo encolar: ", err))
+			if err := c.discover(ctx, p, 0, "sitemap"); err != nil {
+				logger.Default.With("sitemap", raw).Warning(fmt.Sprint("no se pudo registrar: ", err))
 				return
 			}
 		}
 	}
 }
 
-// reservePage cuenta una página más para el host y dice si todavía cabe en el límite.
+// reservePage cuenta una página más para el host y dice si todavía cabe en el límite de la ejecución.
 func (c *Crawler) reservePage(st *hostState) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -282,7 +389,7 @@ func (c *Crawler) delayFor(r *Robots) time.Duration {
 	return d
 }
 
-func (c *Crawler) state(host string) *hostState {
+func (c *Crawler) hostStateFor(host string) *hostState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, ok := c.hosts[host]

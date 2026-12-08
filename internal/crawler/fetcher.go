@@ -12,10 +12,12 @@ import (
 
 // Response es lo que devuelve el fetcher tras descargar una URL.
 type Response struct {
-	URL         *url.URL // URL final, tras redirecciones
-	StatusCode  int
-	ContentType string
-	Body        []byte // truncado a maxBody bytes
+	URL          *url.URL // URL final, tras redirecciones
+	StatusCode   int
+	ContentType  string
+	ETag         string
+	LastModified string
+	Body         []byte // truncado a maxBody bytes
 }
 
 // Fetcher hace peticiones HTTP con User-Agent identificable, tiempo máximo y tamaño de cuerpo acotado.
@@ -44,12 +46,24 @@ func NewFetcher(userAgent string) *Fetcher {
 
 // Get descarga rawURL. Un error aquí es de red o de transporte; un estado HTTP de error no lo es.
 func (f *Fetcher) Get(ctx context.Context, rawURL string) (*Response, error) {
+	return f.GetConditional(ctx, rawURL, "", "")
+}
+
+// GetConditional descarga rawURL enviando la validación de la descarga anterior. Con un ETag o una
+// fecha de modificación previa, el servidor puede responder 304 Not Modified sin cuerpo.
+func (f *Fetcher) GetConditional(ctx context.Context, rawURL, etag, lastModified string) (*Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", f.userAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.1")
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
 
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -62,10 +76,12 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (*Response, error) {
 		return nil, err
 	}
 	return &Response{
-		URL:         resp.Request.URL,
-		StatusCode:  resp.StatusCode,
-		ContentType: resp.Header.Get("Content-Type"),
-		Body:        body,
+		URL:          resp.Request.URL,
+		StatusCode:   resp.StatusCode,
+		ContentType:  resp.Header.Get("Content-Type"),
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+		Body:         body,
 	}, nil
 }
 

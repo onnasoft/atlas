@@ -22,6 +22,14 @@ crawler:
   max_pages_per_host: 1000
   delay: 1s
   workers: 4
+  revisit_interval: 24h   # cada cuánto se vuelve a visitar una página
+  max_attempts: 5         # intentos antes de marcar una URL como dead
+  lease: 5m               # tiempo máximo de un intento antes de recuperarlo
+  dispatch_batch: 100
+
+database:
+  # PostgreSQL con el estado del rastreo. Obligatorio si crawler.enabled es true.
+  url: ${ATLAS_DATABASE_URL}
 
 storage:
   url: "https://atlas-storage.<tu-subdominio>.workers.dev"

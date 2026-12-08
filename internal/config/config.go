@@ -36,6 +36,8 @@ type Config struct {
 
 	StorageURL   string // vacío: no se usa el servicio de almacenamiento
 	StorageToken string
+
+	DatabaseURL string // PostgreSQL con el estado del rastreo; obligatorio si el rastreador está activo
 }
 
 // file refleja la estructura de atlas.yaml. Los valores por defecto se cargan antes de decodificar,
@@ -61,11 +63,18 @@ type file struct {
 		MaxPagesPerHost int    `yaml:"max_pages_per_host"`
 		Delay           string `yaml:"delay"`
 		Workers         int    `yaml:"workers"`
+		RevisitInterval string `yaml:"revisit_interval"`
+		MaxAttempts     int    `yaml:"max_attempts"`
+		Lease           string `yaml:"lease"`
+		DispatchBatch   int    `yaml:"dispatch_batch"`
 	} `yaml:"crawler"`
 	Storage struct {
 		URL   string `yaml:"url"`
 		Token string `yaml:"token"`
 	} `yaml:"storage"`
+	Database struct {
+		URL string `yaml:"url"`
+	} `yaml:"database"`
 }
 
 func defaultFile() file {
@@ -78,6 +87,10 @@ func defaultFile() file {
 	f.Crawler.MaxPagesPerHost = 1000
 	f.Crawler.Delay = "1s"
 	f.Crawler.Workers = 4
+	f.Crawler.RevisitInterval = "24h"
+	f.Crawler.MaxAttempts = 5
+	f.Crawler.Lease = "5m"
+	f.Crawler.DispatchBatch = 100
 	return f
 }
 
@@ -128,6 +141,7 @@ func (f file) toConfig() (Config, error) {
 		CrawlEnabled: f.Crawler.Enabled,
 		StorageURL:   strings.TrimSpace(f.Storage.URL),
 		StorageToken: strings.TrimSpace(f.Storage.Token),
+		DatabaseURL:  strings.TrimSpace(f.Database.URL),
 	}
 
 	if cfg.StorageURL != "" && cfg.StorageToken == "" {
@@ -136,9 +150,23 @@ func (f file) toConfig() (Config, error) {
 	if f.Crawler.MaxDepth < 0 || f.Crawler.MaxPagesPerHost < 0 || f.Crawler.Workers < 0 {
 		return Config{}, errors.New("crawler: max_depth, max_pages_per_host y workers no pueden ser negativos")
 	}
-	delay, err := time.ParseDuration(f.Crawler.Delay)
-	if err != nil || delay < 0 {
-		return Config{}, fmt.Errorf("crawler.delay debe ser una duración como 1s o 500ms, no %q", f.Crawler.Delay)
+	if f.Crawler.MaxAttempts < 1 || f.Crawler.DispatchBatch < 1 {
+		return Config{}, errors.New("crawler: max_attempts y dispatch_batch deben ser al menos 1")
+	}
+	delay, err := parseDuration("crawler.delay", f.Crawler.Delay)
+	if err != nil {
+		return Config{}, err
+	}
+	revisit, err := parseDuration("crawler.revisit_interval", f.Crawler.RevisitInterval)
+	if err != nil {
+		return Config{}, err
+	}
+	lease, err := parseDuration("crawler.lease", f.Crawler.Lease)
+	if err != nil {
+		return Config{}, err
+	}
+	if revisit <= 0 || lease <= 0 {
+		return Config{}, errors.New("crawler: revisit_interval y lease deben ser mayores que cero")
 	}
 	cfg.Crawl = crawler.Config{
 		UserAgent:       f.Crawler.UserAgent,
@@ -146,6 +174,13 @@ func (f file) toConfig() (Config, error) {
 		MaxPagesPerHost: f.Crawler.MaxPagesPerHost,
 		DelayPerHost:    delay,
 		Workers:         f.Crawler.Workers,
+		RevisitInterval: revisit,
+		MaxAttempts:     f.Crawler.MaxAttempts,
+		Lease:           lease,
+		DispatchBatch:   f.Crawler.DispatchBatch,
+	}
+	if cfg.CrawlEnabled && cfg.DatabaseURL == "" {
+		return Config{}, errors.New("crawler.enabled requiere database.url (usa ${ATLAS_DATABASE_URL})")
 	}
 
 	cfg.Admin.Username = strings.TrimSpace(f.Admin.Username)
@@ -158,6 +193,14 @@ func (f file) toConfig() (Config, error) {
 		cfg.Admin.PasswordHash = hash
 	}
 	return cfg, nil
+}
+
+func parseDuration(field, v string) (time.Duration, error) {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("%s debe ser una duración como 1s o 500ms, no %q", field, v)
+	}
+	return d, nil
 }
 
 // refPattern reconoce referencias ${NOMBRE} a variables de entorno. Los valores que solo contienen

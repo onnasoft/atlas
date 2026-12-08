@@ -16,6 +16,7 @@ import (
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/storage"
+	"github.com/onnasoft/atlas/internal/store"
 )
 
 func main() {
@@ -73,13 +74,19 @@ func main() {
 func startCrawler(cfg config.Config) (*crawler.Crawler, error) {
 	ctx := context.Background()
 
+	pool, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
 	nc, err := nats.Connect(cfg.NATSURL, nats.Name("atlas"))
 	if err != nil {
+		pool.Close()
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
-	c, err := crawler.New(ctx, nc, cfg.Crawl)
+	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl)
 	if err != nil {
 		nc.Close()
+		pool.Close()
 		return nil, err
 	}
 
