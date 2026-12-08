@@ -63,6 +63,10 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/documents-list", docs.List)
 	admin.GET("/documents/:id", docs.Detail)
 
+	as := &handlers.AdminSearchHandler{Searcher: d.Search}
+	admin.GET("/search", as.Page)
+	admin.GET("/search-results", as.Results)
+
 	cr := &handlers.CrawlersHandler{Crawl: d.Crawl}
 	admin.GET("/crawlers", cr.Page)
 	admin.GET("/crawlers/list", cr.List)
