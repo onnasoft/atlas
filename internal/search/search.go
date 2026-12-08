@@ -9,6 +9,7 @@ type Query struct {
 	Offset    int    // 0 a 10000
 	Source    string // "html", "markdown" o vacío para todos
 	URLPrefix string // solo URLs que empiezan así; vacío para todas
+	Language  string // subetiqueta principal ("es", "en"); vacío para todos
 }
 
 // Hit es un fragmento que coincide, con el documento al que pertenece.
@@ -19,6 +20,7 @@ type Hit struct {
 	Title      string  `json:"title"`
 	Heading    string  `json:"heading,omitempty"`
 	Ordinal    int     `json:"ordinal,omitempty"`
+	Language   string  `json:"language,omitempty"`
 	Snippet    string  `json:"snippet"` // fragmento con <mark> alrededor de los términos; sin escapar
 	Score      float64 `json:"score"`   // mayor es mejor; la escala depende del backend
 }

@@ -38,7 +38,7 @@ func FromHTML(pageURL *url.URL, body io.Reader, fetchedAt time.Time) (Document, 
 		FetchedAt: fetchedAt,
 	}
 	if htmlEl := findElement(root, "html"); htmlEl != nil {
-		doc.Language = strings.TrimSpace(attr(htmlEl, "lang"))
+		doc.Language = NormalizeLanguage(attr(htmlEl, "lang"))
 	}
 	if t := findElement(root, "title"); t != nil {
 		doc.Title = collapse(textOf(t))

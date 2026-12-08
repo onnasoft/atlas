@@ -184,3 +184,44 @@ func TestClienteDeleteSinDocumentoNoEsError(t *testing.T) {
 		t.Errorf("DeleteDocument debe seguir devolviendo ErrNotFound: %v", err)
 	}
 }
+
+func TestClienteEnviaIdiomoEnDocumentoYBusqueda(t *testing.T) {
+	var putBody, searchBody map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /v1/documents", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&putBody)
+		_, _ = w.Write([]byte(`{"id":"x","url":"u","title":"t","updated_at":"2026-01-01T00:00:00Z"}`))
+	})
+	mux.HandleFunc("POST /v1/search/lexical", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&searchBody)
+		_, _ = w.Write([]byte(`{"results":[],"total":0,"limit":5,"offset":0}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "t")
+
+	doc := document.Document{CanonicalURL: "https://a.org/x", Source: "html", Language: "es"}
+	if err := c.Put(context.Background(), doc); err != nil {
+		t.Fatal(err)
+	}
+	if putBody["language"] != "es" {
+		t.Errorf("language en el documento = %v, quiero es", putBody["language"])
+	}
+	if _, ok := putBody["metadata"].(map[string]any)["language"]; ok {
+		t.Error("el idioma ya no debe viajar también en metadata")
+	}
+
+	if _, err := c.LexicalSearch(context.Background(), search.Query{Text: "hola", Limit: 5, Language: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	if searchBody["language"] != "en" {
+		t.Errorf("language en la búsqueda = %v, quiero en", searchBody["language"])
+	}
+	searchBody = nil
+	if _, err := c.LexicalSearch(context.Background(), search.Query{Text: "hola", Limit: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := searchBody["language"]; ok {
+		t.Error("sin idioma no se envía el campo")
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/search"
 	"github.com/onnasoft/atlas/internal/storage"
@@ -33,7 +34,7 @@ type SearchHandler struct {
 
 // Lexical busca en el texto de los documentos.
 //
-//	GET /api/v1/search?q=...&limit=10&offset=0&source=html&url_prefix=https://docs.example.com/
+//	GET /api/v1/search?q=...&limit=10&offset=0&source=html&url_prefix=https://docs.example.com/&language=es
 //
 // Las frases van entre comillas: q="caché del navegador".
 func (h *SearchHandler) Lexical(c *gin.Context) {
@@ -67,8 +68,17 @@ func (h *SearchHandler) Lexical(c *gin.Context) {
 		return
 	}
 
+	language := ""
+	if raw := c.Query("language"); raw != "" {
+		language = document.NormalizeLanguage(raw)
+		if language == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": `language must be a language code such as "es" or "en-US".`})
+			return
+		}
+	}
+
 	page, err := h.Searcher.LexicalSearch(c.Request.Context(), search.Query{
-		Text: q, Limit: limit, Offset: offset, Source: source, URLPrefix: prefix,
+		Text: q, Limit: limit, Offset: offset, Source: source, URLPrefix: prefix, Language: language,
 	})
 	if err != nil {
 		var apiErr *storage.APIError

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"sync"
 	"testing"
 
@@ -120,5 +121,31 @@ func TestBusquedaPropagaErroresDelAlmacenamiento(t *testing.T) {
 	fake.err = errors.New("conexión rechazada")
 	if rec := send(r, http.MethodGet, "/api/v1/search?q=x", nil, nil, s); rec.Code != http.StatusBadGateway {
 		t.Errorf("fallo de red: status %d, quiero 502", rec.Code)
+	}
+}
+
+func TestBusquedaFiltraPorIdioma(t *testing.T) {
+	fake := &fakeBusqueda{}
+	r := appConRastreador(t, routes.Deps{Search: fake})
+	cookie, _ := sesionAdmin(t, r)
+
+	rec := send(r, http.MethodGet, "/api/v1/search?q=hola&language=ES-mx", nil, nil, cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if fake.consulta.Language != "es" {
+		t.Errorf("idioma enviado = %q, quiero es", fake.consulta.Language)
+	}
+
+	fake.consulta = search.Query{}
+	if rec := send(r, http.MethodGet, "/api/v1/search?q=hola", nil, nil, cookie); rec.Code != http.StatusOK || fake.consulta.Language != "" {
+		t.Errorf("sin idioma: status %d, idioma %q", rec.Code, fake.consulta.Language)
+	}
+
+	for _, malo := range []string{"español", "e", "en1"} {
+		rec := send(r, http.MethodGet, "/api/v1/search?q=hola&language="+url.QueryEscape(malo), nil, nil, cookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("language=%q: status %d, quiero 400", malo, rec.Code)
+		}
 	}
 }

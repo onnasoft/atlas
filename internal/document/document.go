@@ -207,3 +207,21 @@ type Sink interface {
 	Put(ctx context.Context, doc Document) error
 	Delete(ctx context.Context, id string) error
 }
+
+// NormalizeLanguage devuelve la subetiqueta principal de un código de idioma en minúsculas: "es-MX" y
+// "ES_mx" dan "es". Devuelve vacío si el valor no es un código básico de 2 o 3 letras.
+func NormalizeLanguage(raw string) string {
+	primary := strings.ToLower(strings.TrimSpace(raw))
+	if i := strings.IndexAny(primary, "-_"); i >= 0 {
+		primary = primary[:i]
+	}
+	if len(primary) < 2 || len(primary) > 3 {
+		return ""
+	}
+	for _, r := range primary {
+		if r < 'a' || r > 'z' {
+			return ""
+		}
+	}
+	return primary
+}

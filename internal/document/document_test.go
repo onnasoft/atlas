@@ -157,3 +157,34 @@ func TestSinContenidoSinFragmentos(t *testing.T) {
 		t.Errorf("chunks = %v", got)
 	}
 }
+
+func TestNormalizeLanguage(t *testing.T) {
+	casos := map[string]string{
+		"es":      "es",
+		"es-MX":   "es",
+		"EN_us":   "en",
+		"  pt-BR": "pt",
+		"zho":     "zho",
+		"":        "",
+		"e":       "",
+		"español": "",
+		"en1":     "",
+		"1234":    "",
+	}
+	for raw, quiero := range casos {
+		if got := NormalizeLanguage(raw); got != quiero {
+			t.Errorf("NormalizeLanguage(%q) = %q, quiero %q", raw, got, quiero)
+		}
+	}
+}
+
+func TestFromHTMLLeeElIdiomaDelAtributoLang(t *testing.T) {
+	page := `<!DOCTYPE html><html lang="es-MX"><head><title>Hola</title></head><body><main><p>Texto de prueba suficiente.</p></main></body></html>`
+	doc, err := FromHTML(mustURL(t, "https://a.org/"), strings.NewReader(page), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Language != "es" {
+		t.Errorf("Language = %q, quiero %q", doc.Language, "es")
+	}
+}

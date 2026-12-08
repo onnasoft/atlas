@@ -40,6 +40,7 @@ type DocumentInput struct {
 	Version     int            `json:"version,omitempty"`
 	ContentHash string         `json:"content_hash,omitempty"`
 	DuplicateOf string         `json:"duplicate_of,omitempty"`
+	Language    string         `json:"language,omitempty"` // subetiqueta principal: "es", "en"
 	Chunks      []ChunkInput   `json:"chunks"`
 }
 
@@ -163,6 +164,9 @@ func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page
 	if q.URLPrefix != "" {
 		body["url_prefix"] = q.URLPrefix
 	}
+	if q.Language != "" {
+		body["language"] = q.Language
+	}
 	var out search.Page
 	if err := c.do(ctx, http.MethodPost, "/v1/search/lexical", body, &out); err != nil {
 		return search.Page{}, err
@@ -233,9 +237,6 @@ func (c *Client) Put(ctx context.Context, doc document.Document) error {
 	if doc.Description != "" {
 		meta["description"] = doc.Description
 	}
-	if doc.Language != "" {
-		meta["language"] = doc.Language
-	}
 	chunks := make([]ChunkInput, 0, len(doc.Chunks))
 	for _, ch := range doc.Chunks {
 		chunks = append(chunks, ChunkInput{ID: ch.ID, Ordinal: ch.Ordinal, Heading: ch.Heading, Text: ch.Text, Hash: ch.Hash})
@@ -245,6 +246,7 @@ func (c *Client) Put(ctx context.Context, doc document.Document) error {
 		Title:       doc.Title,
 		Content:     doc.Content,
 		Metadata:    meta,
+		Language:    doc.Language,
 		Version:     doc.Version,
 		ContentHash: doc.ContentHash,
 		DuplicateOf: doc.DuplicateOf,
