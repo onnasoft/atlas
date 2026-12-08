@@ -214,6 +214,7 @@ type Index interface {
 
 // Sink receives the new or changed documents that must be stored in the storage.
 // Invariant: Put and Delete are idempotent. Repeating them neither duplicates nor fails.
+// internal/contract.Sink verifies this and must pass for every implementation.
 type Sink interface {
 	Put(ctx context.Context, doc Document) error
 	Delete(ctx context.Context, id string) error

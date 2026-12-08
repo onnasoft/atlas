@@ -104,7 +104,7 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Enforce crawling scope and per-domain limits.
 
 ### Phase 2 — Persistence and scheduling
-- [x] Define persistence contracts for crawl state, documents, and index records. (Contracts in `internal/crawler/state.go` (`CrawlState`) and `internal/document/document.go` (`Index`, `Sink`); conformance tests in `internal/contract`, which PostgreSQL satisfies.)
+- [x] Define persistence contracts for crawl state, documents, and index records. (Contracts in `internal/crawler/state.go` (`CrawlState`) and `internal/document/document.go` (`Index`, `Sink`); conformance tests in `internal/contract`: PostgreSQL satisfies the crawl state and document index suites, and the storage client satisfies the storage and sink suites.)
 - [x] Implement persistent crawling state and URL deduplication.
 - [x] Track URL processing states.
 - [x] Implement retries and backoff.

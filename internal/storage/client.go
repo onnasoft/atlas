@@ -56,6 +56,12 @@ type ChunkInput struct {
 // Provider is the contract every Atlas storage fulfills: index, retrieve, delete and search.
 // Atlas does not depend on Cloudflare outside this package; another implementation fulfills the same interface.
 // The storage generates its own vectors with its model; Atlas does not know the model.
+//
+// Invariants, verified by internal/contract.StorageProvider (search is not covered by that suite):
+//   - The ID of a document is a function of its URL: putting the same URL again returns the same ID.
+//   - GetDocument returns the content of the last successful put.
+//   - GetDocument and DeleteDocument of an unknown ID return ErrNotFound.
+//   - After DeleteDocument, GetDocument of that ID returns ErrNotFound.
 type Provider interface {
 	PutDocument(ctx context.Context, in DocumentInput) (PutResult, error)
 	GetDocument(ctx context.Context, id string) (Document, error)
