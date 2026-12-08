@@ -14,6 +14,7 @@ import (
 	"github.com/onnasoft/atlas/internal/auth"
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
+	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/storage"
 	"github.com/onnasoft/atlas/internal/store"
@@ -42,13 +43,17 @@ func main() {
 		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
 	}
 
+	// Destino de los documentos procesados: atlas-storage, si está configurado.
+	var sink document.Sink
 	if cfg.StorageURL != "" {
-		checkStorage(cfg)
+		client := storage.New(cfg.StorageURL, cfg.StorageToken)
+		checkStorage(client, cfg.StorageURL)
+		sink = client
 	}
 
 	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
 	if cfg.CrawlEnabled {
-		c, err := startCrawler(cfg)
+		c, err := startCrawler(cfg, sink)
 		if err != nil {
 			logger.Default.Error("no se pudo iniciar el rastreador: ", err)
 			os.Exit(1)
@@ -71,7 +76,7 @@ func main() {
 }
 
 // startCrawler conecta con NATS y ejecuta el rastreador en segundo plano.
-func startCrawler(cfg config.Config) (*crawler.Crawler, error) {
+func startCrawler(cfg config.Config, sink document.Sink) (*crawler.Crawler, error) {
 	ctx := context.Background()
 
 	pool, err := store.Open(ctx, cfg.DatabaseURL)
@@ -83,7 +88,8 @@ func startCrawler(cfg config.Config) (*crawler.Crawler, error) {
 		pool.Close()
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
-	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl)
+	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl,
+		crawler.WithDocuments(store.NewDocuments(pool), sink))
 	if err != nil {
 		nc.Close()
 		pool.Close()
@@ -101,12 +107,12 @@ func startCrawler(cfg config.Config) (*crawler.Crawler, error) {
 
 // checkStorage comprueba al arrancar que atlas-storage responde. No detiene Atlas si falla:
 // el almacenamiento se puede recuperar más tarde.
-func checkStorage(cfg config.Config) {
+func checkStorage(client *storage.Client, url string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := storage.New(cfg.StorageURL, cfg.StorageToken).Health(ctx); err != nil {
+	if err := client.Health(ctx); err != nil {
 		logger.Default.Warning("atlas-storage no responde: ", err)
 		return
 	}
-	logger.Default.Info("atlas-storage conectado en " + cfg.StorageURL)
+	logger.Default.Info("atlas-storage conectado en " + url)
 }

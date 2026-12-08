@@ -57,7 +57,8 @@ func (f *Fetcher) GetConditional(ctx context.Context, rawURL, etag, lastModified
 		return nil, err
 	}
 	req.Header.Set("User-Agent", f.userAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.1")
+	// Se prefiere Markdown cuando el sitio lo ofrece (negociación de contenido); si no, HTML.
+	req.Header.Set("Accept", "text/markdown;q=1.0,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.5,*/*;q=0.1")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}

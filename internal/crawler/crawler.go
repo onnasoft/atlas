@@ -12,6 +12,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
+	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
@@ -43,6 +44,8 @@ type Crawler struct {
 	fetcher  *Fetcher
 	limiter  *HostLimiter
 	seeds    *seedStore
+	index    document.Index // nil: no se procesa contenido
+	sink     document.Sink  // nil: los documentos se procesan pero no se guardan
 
 	mu    sync.RWMutex        // protege scope, hosts y los contadores de páginas
 	scope map[string]struct{} // hosts permitidos: los de las semillas
@@ -58,7 +61,7 @@ type hostState struct {
 
 // New conecta el rastreador: la cola y el almacén de semillas viven en NATS; el estado de las URLs
 // lo guarda state. Carga el alcance con las semillas que ya existen de ejecuciones anteriores.
-func New(ctx context.Context, nc *nats.Conn, state CrawlState, cfg Config) (*Crawler, error) {
+func New(ctx context.Context, nc *nats.Conn, state CrawlState, cfg Config, opts ...Option) (*Crawler, error) {
 	frontier, err := NewFrontier(ctx, nc)
 	if err != nil {
 		return nil, err
@@ -84,7 +87,23 @@ func New(ctx context.Context, nc *nats.Conn, state CrawlState, cfg Config) (*Cra
 	for _, s := range existing {
 		c.scope[s.Host] = struct{}{}
 	}
+	for _, opt := range opts {
+		opt(c)
+	}
 	return c, nil
+}
+
+// Option configura opciones opcionales del rastreador.
+type Option func(*Crawler)
+
+// WithDocuments activa el procesamiento de contenido: cada página HTML o Markdown se convierte en un
+// documento, se consulta el índice para detectar duplicados y cambios, y los documentos nuevos o
+// cambiados se entregan a sink. sink puede ser nil.
+func WithDocuments(index document.Index, sink document.Sink) Option {
+	return func(c *Crawler) {
+		c.index = index
+		c.sink = sink
+	}
 }
 
 // AddSeed añade un host al alcance y registra su URL como pendiente. La semilla se guarda antes de
@@ -271,20 +290,72 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 
 	out := Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: resp.StatusCode, FetchedAt: now,
 		ETag: resp.ETag, LastModified: resp.LastModified}
-	if !isHTML(resp.ContentType) {
-		return out, nil
-	}
 	if resp.URL.Host != u.Host {
 		// Una redirección a otro host se procesará como una URL nueva, con su propia política.
 		return skip("redirigida a otro host: " + resp.URL.Host)
 	}
 
-	for _, link := range ExtractLinks(resp.URL, bytes.NewReader(resp.Body)) {
+	doc, links, hasDoc := extract(resp, now)
+	if hasDoc && c.index != nil {
+		reason, err := c.saveDocument(ctx, doc, u.String())
+		if err != nil {
+			return Outcome{}, err // fallo de la base: la tarea se reintenta sin perder nada
+		}
+		if reason != "" {
+			return fail(0, reason)
+		}
+	}
+
+	for _, link := range links {
 		if err := c.discover(ctx, link, rec.Depth+1, "link"); err != nil {
 			return Outcome{}, err
 		}
 	}
 	return out, nil
+}
+
+// saveDocument consulta el índice, envía el documento si es nuevo o cambió y confirma la versión.
+// El orden importa: si el envío falla, nada se confirma y el reintento vuelve a enviarlo.
+// Devuelve un motivo de fallo recuperable (almacenamiento caído) o un error de infraestructura.
+func (c *Crawler) saveDocument(ctx context.Context, doc document.Document, pageURL string) (string, error) {
+	canonical := pageURL
+	if cu, err := Normalize(doc.CanonicalURL); err == nil {
+		canonical = cu.String()
+	}
+	doc.URL = pageURL
+	doc.CanonicalURL = canonical
+	doc.ID = document.IDFor(canonical)
+	doc.Chunks = document.Chunks(doc, document.DefaultChunkBytes)
+
+	rec, err := c.index.Lookup(ctx, doc)
+	if err != nil {
+		return "", err
+	}
+	// Un duplicado nuevo no se envía: el almacenamiento solo guarda el original. Pero si la URL ya
+	// tenía una versión enviada (versión > 1) hay que actualizarla, o quedaría el contenido viejo.
+	if rec.Changed && (rec.DuplicateOf == "" || rec.Version > 1) && c.sink != nil {
+		if err := c.sink.Put(ctx, doc); err != nil {
+			return "almacenamiento: " + err.Error(), nil
+		}
+	}
+	if err := c.index.Commit(ctx, doc, rec); err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+// extract devuelve los enlaces de una respuesta HTML o Markdown y, si el contenido se pudo convertir,
+// el documento. Otros tipos de contenido no devuelven nada.
+func extract(resp *Response, now time.Time) (doc document.Document, links []string, hasDoc bool) {
+	switch {
+	case isMarkdown(resp.ContentType):
+		return document.FromMarkdown(resp.URL, resp.Body, now), document.MarkdownLinks(resp.URL, resp.Body), true
+	case isHTML(resp.ContentType):
+		links = ExtractLinks(resp.URL, bytes.NewReader(resp.Body))
+		doc, err := document.FromHTML(resp.URL, bytes.NewReader(resp.Body), now)
+		return doc, links, err == nil
+	}
+	return document.Document{}, nil, false
 }
 
 // discover registra raw como pendiente si está dentro del alcance y de la profundidad máxima.
@@ -410,4 +481,9 @@ func (c *Crawler) inScope(host string) bool {
 func isHTML(contentType string) bool {
 	mt, _, err := mime.ParseMediaType(contentType)
 	return err == nil && (mt == "text/html" || mt == "application/xhtml+xml")
+}
+
+func isMarkdown(contentType string) bool {
+	mt, _, err := mime.ParseMediaType(contentType)
+	return err == nil && (mt == "text/markdown" || mt == "text/x-markdown")
 }

@@ -113,13 +113,13 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Keep the crawling queue on NATS JetStream; do not couple it to the document storage provider.
 
 ### Phase 3 — Content processing
-- [ ] Implement HTML content extraction.
-- [ ] Support Markdown content negotiation.
-- [ ] Normalize documents.
-- [ ] Detect duplicate content.
-- [ ] Define stable document IDs and versioning.
-- [ ] Implement chunking with stable chunk IDs.
-- [ ] Define document and chunk schemas independently of the storage backend.
+- [x] Implement HTML content extraction.
+- [x] Support Markdown content negotiation.
+- [x] Normalize documents.
+- [x] Detect duplicate content.
+- [x] Define stable document IDs and versioning.
+- [x] Implement chunking with stable chunk IDs.
+- [x] Define document and chunk schemas independently of the storage backend.
 
 ### Phase 4 — Storage foundation
 - [ ] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
@@ -340,6 +340,20 @@ Queued URLs from a removed host are discarded when they are processed.
 | `crawler.dispatch_batch` | `100` | URLs dispatched per scheduler cycle. |
 
 Limitations for now: `.xml.gz` sitemaps are not decompressed, only `<a href>` links are followed, and the per-host page limit counts within a single run. If the NATS server stops after a worker received a message but before it was acknowledged, JetStream redelivers it after 2 minutes; the state in PostgreSQL keeps the result consistent.
+
+### Content processing
+
+For each page the crawler downloads, it builds a document in `internal/document`:
+
+- **Negotiation:** the crawler asks for `text/markdown` first, then HTML. A Markdown response is used as is; an HTML response is converted to Markdown-like text.
+- **HTML extraction:** the text comes from `<main>`, or `<article>`, or `<body>`, in that order. Scripts, styles, navigation, footers and forms are dropped. The title, description, language and `<link rel="canonical">` are read from the head. A canonical link to another host is ignored.
+- **Normalization:** Unicode NFC, LF line endings, collapsed spaces, at most one blank line in a row. The same content always gives the same text and the same `content_hash`.
+- **Identity:** the document ID is the SHA-256 of its canonical URL. A changed content hash increments `version`. Chunks have IDs derived from the document ID and their position, and their text is split between paragraphs (about 1200 bytes each), starting a new chunk at each heading.
+- **Duplicates:** the PostgreSQL table `documents` stores the version, hash and `duplicate_of` for each URL. A document whose content matches an earlier one is recorded as a duplicate and is not sent to storage the first time. If an already-stored page changes to match another, it is still sent so the storage gets the new content.
+
+Order of operations per page: look up the index, send to `atlas-storage` if needed, then commit the version. If the send fails, the commit does not happen and the task is retried with backoff, so nothing is marked as stored when it was not.
+
+Chunks are computed but not stored yet. Persisting chunks and indexing them for search belongs to phases 4 and 5.
 
 ## Storage service
 

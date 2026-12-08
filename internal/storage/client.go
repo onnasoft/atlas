@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/onnasoft/atlas/internal/document"
 )
 
 // ErrNotFound indica que el documento no existe en el servicio.
@@ -176,3 +178,27 @@ func apiError(resp *http.Response) error {
 	}
 	return &APIError{Status: resp.StatusCode, Message: msg}
 }
+
+// Put guarda un documento extraído en atlas-storage. Implementa document.Sink. La identidad del
+// documento en el servicio es su URL canónica, igual que document.ID en Atlas.
+func (c *Client) Put(ctx context.Context, doc document.Document) error {
+	meta := map[string]any{
+		"content_hash": doc.ContentHash,
+		"source":       doc.Source,
+	}
+	if doc.Description != "" {
+		meta["description"] = doc.Description
+	}
+	if doc.Language != "" {
+		meta["language"] = doc.Language
+	}
+	_, err := c.PutDocument(ctx, DocumentInput{
+		URL:      doc.CanonicalURL,
+		Title:    doc.Title,
+		Content:  doc.Content,
+		Metadata: meta,
+	})
+	return err
+}
+
+var _ document.Sink = (*Client)(nil)

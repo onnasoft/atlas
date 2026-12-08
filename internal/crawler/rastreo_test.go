@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/onnasoft/atlas/internal/crawler"
+	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/natstest"
 	"github.com/onnasoft/atlas/internal/store"
 	"github.com/onnasoft/atlas/internal/storetest"
@@ -241,4 +242,97 @@ func todas(conteo map[string]int, paths []string) bool {
 		}
 	}
 	return true
+}
+
+// sumidero guarda los documentos que el rastreador entrega al almacenamiento.
+type sumidero struct {
+	mu   sync.Mutex
+	docs []document.Document
+}
+
+func (s *sumidero) Put(_ context.Context, d document.Document) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.docs = append(s.docs, d)
+	return nil
+}
+
+func (s *sumidero) urls() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]bool{}
+	for _, d := range s.docs {
+		out[d.CanonicalURL] = true
+	}
+	return out
+}
+
+func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
+	const contenido = `<main><h1>Guía compartida</h1><p>Este texto aparece en dos páginas.</p></main>`
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			return
+		case "/doc":
+			page(w, `<nav><a href="/copia">Copia</a><a href="/md">Markdown</a></nav>`+contenido)
+		case "/copia":
+			page(w, `<nav>Otra navegación distinta</nav>`+contenido) // mismo contenido principal
+		case "/md":
+			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+			fmt.Fprint(w, "# Documento Markdown\n\nTexto en *Markdown* del servidor.")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	nc := natstest.Conn(t)
+	pool := storetest.Pool(t)
+	state := store.NewCrawlState(pool)
+	index := store.NewDocuments(pool)
+	sink := &sumidero{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	c, err := crawler.New(ctx, nc, state, configPrueba(), crawler.WithDocuments(index, sink))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddSeed(ctx, srv.URL+"/doc"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = c.Run(ctx) }()
+
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		copia, err := state.Get(ctx, srv.URL+"/copia")
+		md, _ := state.Get(ctx, srv.URL+"/md")
+		if err == nil && copia.State == crawler.StateDone && md.State == crawler.StateDone && sink.urls()[srv.URL+"/md"] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no se procesó todo; entregados: %v", sink.urls())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+
+	entregados := sink.urls()
+	if !entregados[srv.URL+"/doc"] || !entregados[srv.URL+"/md"] {
+		t.Errorf("faltan documentos entregados: %v", entregados)
+	}
+	if entregados[srv.URL+"/copia"] {
+		t.Error("una copia duplicada no debe entregarse al almacenamiento")
+	}
+
+	original := document.IDFor(srv.URL + "/doc")
+	var dup string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT duplicate_of FROM documents WHERE id = $1`, document.IDFor(srv.URL+"/copia")).Scan(&dup); err != nil {
+		t.Fatal(err)
+	}
+	if dup != original {
+		t.Errorf("la copia debe apuntar al original %s; duplicate_of = %q", original, dup)
+	}
 }
