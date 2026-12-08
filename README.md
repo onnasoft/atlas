@@ -123,7 +123,7 @@ The architecture is intentionally designed to evolve without requiring every com
 
 ### Phase 4 — Storage foundation
 - [x] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
-- [ ] Define an `EmbeddingProvider` interface independent of storage. (Superseded: the storage generates the embeddings with a fixed model; see Embeddings.)
+- [x] Decide where embeddings are generated. Decided: the storage service generates them with `@cf/baai/bge-m3` (see Embeddings). A separate `EmbeddingProvider` is not needed until there is a second model or host.
 - [x] Implement the Cloudflare storage adapter as a Worker with authenticated internal endpoints.
 - [x] Configure D1 for documents, chunks, metadata, and index state.
 - [x] Add D1 schema migrations and indexes.
