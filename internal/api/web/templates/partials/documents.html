@@ -5,7 +5,7 @@
 {{define "documents_list"}}
 {{if .Items}}
 <p class="mb-3 text-xs text-slate-500">
-  {{.Total}} document{{if ne .Total 1}}s{{end}}{{if .Query}} matching “{{.Query}}”{{end}}
+  {{.Total}} document{{if ne .Total 1}}s{{end}}{{if .Query}} matching “{{.Query}}”{{end}}{{if .Language}} in {{.Language}}{{end}}
   · {{.Originals}} stored · {{.Duplicates}} duplicate{{if ne .Duplicates 1}}s{{end}} not stored
   · <a href="{{.ToggleURL}}" hx-get="{{.ToggleURL}}" hx-target="#documentos" class="text-sky-700 hover:underline">{{if .ShowDuplicates}}hide duplicates{{else}}show duplicates{{end}}</a>
 </p>
@@ -41,6 +41,6 @@
   {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#documentos" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
 </nav>
 {{else}}
-<p class="text-sm text-slate-500">{{if .Query}}No documents match “{{.Query}}”.{{else}}No documents yet. They appear here after Atlas indexes a site.{{end}}</p>
+<p class="text-sm text-slate-500">{{if or .Query .Language}}No documents match{{if .Query}} “{{.Query}}”{{end}}{{if .Language}} in {{.Language}}{{end}}.{{else}}No documents yet. They appear here after Atlas indexes a site.{{end}}</p>
 {{end}}
 {{end}}

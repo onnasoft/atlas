@@ -21,7 +21,8 @@ import (
 
 // DocumentIndex es el índice de documentos de Atlas (PostgreSQL). nil si no hay base de datos.
 type DocumentIndex interface {
-	List(ctx context.Context, q string, includeDuplicates bool, limit, offset int) ([]document.Summary, int, error)
+	List(ctx context.Context, f document.ListFilter, limit, offset int) ([]document.Summary, int, error)
+	Languages(ctx context.Context) ([]string, error)
 	Counts(ctx context.Context) (originals, duplicates int, err error)
 	Get(ctx context.Context, id string) (document.Summary, error)
 }
@@ -49,8 +50,10 @@ type DocumentsHandler struct {
 
 type documentsPage struct {
 	pageData
-	Notice string
-	Query  string
+	Notice    string
+	Query     string
+	Language  string
+	Languages []string
 }
 
 type documentRows struct {
@@ -59,6 +62,8 @@ type documentRows struct {
 	Page           int
 	Pages          int
 	Query          string
+	Language       string
+	Languages      []string
 	ShowDuplicates bool
 	Originals      int
 	Duplicates     int
@@ -91,6 +96,13 @@ func (h *DocumentsHandler) Page(c *gin.Context) {
 	}
 	if h.Index == nil {
 		data.Notice = msgDocumentsNoDB
+	} else {
+		data.Language = document.NormalizeLanguage(c.Query("language"))
+		langs, err := h.Index.Languages(c.Request.Context())
+		if err != nil {
+			logger.Default.With("error", err.Error()).Error("no se pudieron leer los idiomas de los documentos")
+		}
+		data.Languages = langs
 	}
 	renderHTML(c, http.StatusOK, "documents", data)
 }
@@ -103,12 +115,14 @@ func (h *DocumentsHandler) List(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	q := strings.TrimSpace(c.Query("q"))
+	lang := document.NormalizeLanguage(c.Query("language"))
 	showDup := c.Query("duplicates") == "1"
 	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
 	if err != nil || page < 1 {
 		page = 1
 	}
-	items, total, err := h.Index.List(ctx, q, showDup, documentsPageSize, (page-1)*documentsPageSize)
+	filter := document.ListFilter{Query: q, Language: lang, IncludeDuplicates: showDup}
+	items, total, err := h.Index.List(ctx, filter, documentsPageSize, (page-1)*documentsPageSize)
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("no se pudieron listar los documentos")
 		renderPartialHTML(c, "documents", "documents_notice", crawlerNotice{Message: "Could not read documents.", Warn: true})
@@ -120,16 +134,21 @@ func (h *DocumentsHandler) List(c *gin.Context) {
 		renderPartialHTML(c, "documents", "documents_notice", crawlerNotice{Message: "Could not read documents.", Warn: true})
 		return
 	}
+	langs, err := h.Index.Languages(ctx)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("no se pudieron leer los idiomas de los documentos")
+	}
 	pages := (total + documentsPageSize - 1) / documentsPageSize
 	rows := documentRows{
-		Items: items, Total: total, Page: page, Pages: pages, Query: q, ShowDuplicates: showDup,
-		Originals: originals, Duplicates: duplicates, ToggleURL: listURL(q, 1, !showDup),
+		Items: items, Total: total, Page: page, Pages: pages, Query: q, Language: lang, Languages: langs,
+		ShowDuplicates: showDup, Originals: originals, Duplicates: duplicates,
+		ToggleURL: listURL(document.ListFilter{Query: q, Language: lang, IncludeDuplicates: !showDup}, 1),
 	}
 	if page > 1 {
-		rows.PrevURL = listURL(q, page-1, showDup)
+		rows.PrevURL = listURL(filter, page-1)
 	}
 	if page < pages {
-		rows.NextURL = listURL(q, page+1, showDup)
+		rows.NextURL = listURL(filter, page+1)
 	}
 	renderPartialHTML(c, "documents", "documents_list", rows)
 }
@@ -192,12 +211,15 @@ func (h *DocumentsHandler) Detail(c *gin.Context) {
 	renderHTML(c, http.StatusOK, "document", data)
 }
 
-func listURL(q string, page int, showDup bool) string {
+func listURL(f document.ListFilter, page int) string {
 	v := url.Values{}
-	if q != "" {
-		v.Set("q", q)
+	if f.Query != "" {
+		v.Set("q", f.Query)
 	}
-	if showDup {
+	if f.Language != "" {
+		v.Set("language", f.Language)
+	}
+	if f.IncludeDuplicates {
 		v.Set("duplicates", "1")
 	}
 	v.Set("page", strconv.Itoa(page))

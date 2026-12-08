@@ -15,25 +15,40 @@ import (
 const idDoc = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 type fakeIndex struct {
-	items     []document.Summary
-	ultimaQ   string
-	ultimaDup bool
+	items      []document.Summary
+	ultimaQ    string
+	ultimaDup  bool
+	ultimoIdio string
 }
 
 func (f *fakeIndex) Counts(_ context.Context) (int, int, error) {
 	return len(f.items), 0, nil
 }
 
-func (f *fakeIndex) List(_ context.Context, q string, includeDuplicates bool, _, _ int) ([]document.Summary, int, error) {
-	f.ultimaDup = includeDuplicates
-	f.ultimaQ = q
+func (f *fakeIndex) List(_ context.Context, fl document.ListFilter, _, _ int) ([]document.Summary, int, error) {
+	f.ultimaDup = fl.IncludeDuplicates
+	f.ultimaQ = fl.Query
+	f.ultimoIdio = fl.Language
 	var out []document.Summary
 	for _, s := range f.items {
-		if q == "" || strings.Contains(s.URL, q) || strings.Contains(s.Title, q) {
+		if (fl.Query == "" || strings.Contains(s.URL, fl.Query) || strings.Contains(s.Title, fl.Query)) &&
+			(fl.Language == "" || s.Language == fl.Language) {
 			out = append(out, s)
 		}
 	}
 	return out, len(out), nil
+}
+
+func (f *fakeIndex) Languages(_ context.Context) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range f.items {
+		if s.Language != "" && !seen[s.Language] {
+			seen[s.Language] = true
+			out = append(out, s.Language)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeIndex) Get(_ context.Context, id string) (document.Summary, error) {
@@ -56,8 +71,8 @@ func (f *fakeReader) GetDocument(_ context.Context, _ string) (storage.Document,
 
 func muestra() []document.Summary {
 	return []document.Summary{
-		{ID: idDoc, URL: "https://ejemplo.org/guia", Title: "Guía de Go", Version: 2, ChunkCount: 5, UpdatedAt: time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)},
-		{ID: "bbbb" + idDoc[4:], URL: "https://otro.org/", Title: "", Version: 1},
+		{ID: idDoc, URL: "https://ejemplo.org/guia", Title: "Guía de Go", Language: "es", Version: 2, ChunkCount: 5, UpdatedAt: time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)},
+		{ID: "bbbb" + idDoc[4:], URL: "https://otro.org/", Title: "", Language: "en", Version: 1},
 	}
 }
 
@@ -152,5 +167,30 @@ func TestDocumentsSinBaseDeDatosAvisa(t *testing.T) {
 	rec := send(r, http.MethodGet, "/admin/documents", nil, nil, cookie)
 	if !strings.Contains(rec.Body.String(), "database.url") {
 		t.Errorf("sin base de datos debe avisar: %s", rec.Body.String())
+	}
+}
+
+func TestDocumentsFiltraPorIdioma(t *testing.T) {
+	idx := &fakeIndex{items: muestra()}
+	r := appConRastreador(t, routes.Deps{DocIndex: idx})
+	cookie, _ := sesionAdmin(t, r)
+
+	rec := send(r, http.MethodGet, "/admin/documents-list?language=es", nil, nil, cookie)
+	body := rec.Body.String()
+	if idx.ultimoIdio != "es" || strings.Contains(body, "otro.org") || !strings.Contains(body, "Guía de Go") {
+		t.Errorf("filtro es: idioma=%q, body %s", idx.ultimoIdio, body)
+	}
+	if !strings.Contains(body, "in es") {
+		t.Errorf("la cuenta debe indicar el idioma: %s", body)
+	}
+	// El enlace de paginación y el de duplicados conservan el idioma.
+	rec = send(r, http.MethodGet, "/admin/documents-list?language=es&duplicates=1", nil, nil, cookie)
+	if !strings.Contains(rec.Body.String(), "language=es") {
+		t.Errorf("los enlaces deben conservar el idioma: %s", rec.Body.String())
+	}
+
+	page := send(r, http.MethodGet, "/admin/documents?language=en", nil, nil, cookie)
+	if !strings.Contains(page.Body.String(), `<option value="en" selected>`) {
+		t.Errorf("el selector debe mostrar el idioma elegido: %s", page.Body.String())
 	}
 }

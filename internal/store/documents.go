@@ -65,9 +65,10 @@ func (d *Documents) Lookup(ctx context.Context, doc document.Document) (document
 // Commit guarda la versión confirmada del documento. Es idempotente: repetirla deja el mismo estado.
 func (d *Documents) Commit(ctx context.Context, doc document.Document, rec document.Record) error {
 	_, err := d.pool.Exec(ctx, `
-		INSERT INTO documents (id, url, content_hash, version, duplicate_of, chunk_count, title, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+		INSERT INTO documents (id, url, content_hash, version, duplicate_of, chunk_count, title, language, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
 		ON CONFLICT (id) DO UPDATE SET
+		    language = EXCLUDED.language,
 		    url = EXCLUDED.url,
 		    content_hash = EXCLUDED.content_hash,
 		    version = EXCLUDED.version,
@@ -75,7 +76,7 @@ func (d *Documents) Commit(ctx context.Context, doc document.Document, rec docum
 		    chunk_count = EXCLUDED.chunk_count,
 		    title = EXCLUDED.title,
 		    updated_at = now()`,
-		doc.ID, doc.URL, doc.ContentHash, rec.Version, rec.DuplicateOf, len(doc.Chunks), doc.Title)
+		doc.ID, doc.URL, doc.ContentHash, rec.Version, rec.DuplicateOf, len(doc.Chunks), doc.Title, doc.Language)
 	return err
 }
 
