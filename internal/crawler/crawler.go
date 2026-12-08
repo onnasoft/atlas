@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,12 @@ type Config struct {
 	MaxAttempts     int           // intentos antes de marcar una URL como dead
 	Lease           time.Duration // tiempo que un worker tiene para terminar un intento
 	DispatchBatch   int           // URLs despachadas por ciclo del planificador
+	SkipQueryURLs   bool          // no descubre ni descarga URLs con query string (?a=b)
+}
+
+// excludedByQuery indica si la política descarta una URL por llevar parámetros de consulta.
+func (c *Crawler) excludedByQuery(u *url.URL) bool {
+	return c.cfg.SkipQueryURLs && u.RawQuery != ""
 }
 
 // Crawler coordina el estado persistente, la cola, las descargas y la política de cada host.
@@ -273,6 +280,9 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 	if !c.inScope(u.Host) {
 		return skip("fuera del alcance del rastreo")
 	}
+	if c.excludedByQuery(u) {
+		return skip("URL con parámetros de consulta excluida por configuración")
+	}
 
 	st := c.hostStateFor(u.Host)
 	robots, err := c.robotsFor(ctx, u.Scheme, u.Host, st)
@@ -425,7 +435,7 @@ func (c *Crawler) discover(ctx context.Context, raw string, depth int, source st
 		return nil
 	}
 	u, err := Normalize(raw)
-	if err != nil || !c.inScope(u.Host) {
+	if err != nil || !c.inScope(u.Host) || c.excludedByQuery(u) {
 		return nil
 	}
 	return c.state.Discover(ctx, u.String(), u.Host, depth, source, time.Now())

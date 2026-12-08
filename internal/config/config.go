@@ -67,6 +67,7 @@ type file struct {
 		MaxAttempts     int    `yaml:"max_attempts"`
 		Lease           string `yaml:"lease"`
 		DispatchBatch   int    `yaml:"dispatch_batch"`
+		SkipQueryURLs   bool   `yaml:"skip_query_urls"`
 	} `yaml:"crawler"`
 	Storage struct {
 		URL   string `yaml:"url"`
@@ -178,6 +179,7 @@ func (f file) toConfig() (Config, error) {
 		MaxAttempts:     f.Crawler.MaxAttempts,
 		Lease:           lease,
 		DispatchBatch:   f.Crawler.DispatchBatch,
+		SkipQueryURLs:   f.Crawler.SkipQueryURLs,
 	}
 	if cfg.CrawlEnabled && cfg.DatabaseURL == "" {
 		return Config{}, errors.New("crawler.enabled requiere database.url (usa ${ATLAS_DATABASE_URL})")
