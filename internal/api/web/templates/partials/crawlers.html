@@ -16,6 +16,7 @@
         <th scope="col" class="px-4 py-2 font-medium">Failed</th>
         <th scope="col" class="px-4 py-2 font-medium">Dead</th>
         <th scope="col" class="px-4 py-2 font-medium">Last activity</th>
+        <th scope="col" class="px-4 py-2 font-medium">Revisit</th>
         <th scope="col" class="px-4 py-2 font-medium"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
@@ -33,6 +34,15 @@
         <td class="px-4 py-2 tabular-nums">{{.Failed}}</td>
         <td class="px-4 py-2 tabular-nums">{{.Dead}}</td>
         <td class="px-4 py-2 text-xs text-slate-500">{{.Last}}</td>
+        <td class="px-4 py-2">
+          <form hx-post="/admin/crawlers/revisit" hx-trigger="change" hx-target="#aviso" hx-swap="innerHTML" class="flex items-center gap-2">
+            <input type="hidden" name="host" value="{{.Host}}">
+            <select name="interval" aria-label="Revisit interval for {{.Host}}"
+                    class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">
+              {{range .Revisits}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+            </select>
+          </form>
+        </td>
         <td class="px-4 py-2 text-right">
           <form hx-post="/admin/crawlers/stop" hx-target="#aviso" hx-swap="innerHTML"
                 hx-confirm="Stop crawling {{.Host}}? Pending pages will be skipped. Saved documents stay.">

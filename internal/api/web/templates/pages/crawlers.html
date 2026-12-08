@@ -21,6 +21,26 @@
         {{end}}
 
         {{if .Enabled}}
+        <section class="mt-8 rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="revisita-titulo">
+          <h2 id="revisita-titulo" class="text-sm font-semibold text-slate-900">Revisits</h2>
+          <p class="mt-1 text-xs text-slate-500">How often indexed pages are fetched again. A new interval applies to the next visits.</p>
+          <div class="mt-4 flex flex-wrap items-end gap-6">
+            <form hx-post="/admin/crawlers/revisit" hx-target="#aviso" hx-swap="innerHTML" class="flex items-end gap-2">
+              <label class="text-xs font-medium text-slate-600">
+                Interval
+                <select name="interval" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+                  {{range .Revisits}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+                </select>
+              </label>
+              <button type="submit" class="rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white hover:bg-sky-700">Save interval</button>
+            </form>
+            <form hx-post="/admin/crawlers/reindex" hx-target="#aviso" hx-swap="innerHTML"
+                  hx-confirm="Fetch every indexed page again now? This can take a while on large sites.">
+              <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Reindex now</button>
+            </form>
+          </div>
+        </section>
+
         <section class="mt-8" aria-labelledby="dominios-titulo">
           <div class="flex items-center justify-between">
             <h2 id="dominios-titulo" class="text-sm font-semibold text-slate-900">Domains</h2>

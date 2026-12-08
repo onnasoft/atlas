@@ -216,3 +216,15 @@ func (s *CrawlState) Summary(ctx context.Context) ([]crawler.HostSummary, error)
 	}
 	return out, nil
 }
+
+// ForceRevisit programa para ya todas las URLs terminadas y borra su ETag y Last-Modified, para que la
+// próxima visita descargue la página completa en lugar de recibir un 304. Devuelve cuántas URLs afectó.
+func (s *CrawlState) ForceRevisit(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE crawl_urls SET next_run_at = $1, etag = '', last_modified = '', updated_at = now()
+		WHERE state = 'done'`, now)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}

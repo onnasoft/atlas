@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,6 +18,11 @@ type CrawlAdmin interface {
 	RemoveSeed(ctx context.Context, host string) error
 	ListSeeds(ctx context.Context) ([]crawler.Seed, error)
 	Progress(ctx context.Context) ([]crawler.HostSummary, error)
+	RevisitInterval(ctx context.Context) time.Duration
+	SetRevisitInterval(ctx context.Context, d time.Duration) error
+	SetHostRevisit(ctx context.Context, host string, d time.Duration) error
+	HostRevisits(ctx context.Context) (map[string]time.Duration, error)
+	ReindexAll(ctx context.Context) (int64, error)
 }
 
 const msgCrawlDisabled = "The crawler is disabled. Set crawler.enabled in atlas.yaml."

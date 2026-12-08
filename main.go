@@ -119,7 +119,10 @@ func startCrawler(cfg config.Config, pool *pgxpool.Pool, sink document.Sink) (*c
 	if err != nil {
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
-	opts := []crawler.Option{crawler.WithDocuments(store.NewDocuments(pool), sink)}
+	opts := []crawler.Option{
+		crawler.WithDocuments(store.NewDocuments(pool), sink),
+		crawler.WithSettings(store.NewCrawlSettings(pool)),
+	}
 	if b := cfg.CrawlBrowser; b.Enabled {
 		opts = append(opts, crawler.WithBrowser(browser.NewClient(nc, b.Subject, b.Timeout),
 			store.NewHostRenders(pool), b.Probes, b.ReviseAfter))

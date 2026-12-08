@@ -58,6 +58,7 @@ type Crawler struct {
 	hostRenders HostRenders      // decisión por host; solo se usa con browser
 	probes      int              // muestras antes de decidir el modo de un host
 	reviseAfter time.Duration    // tras esto, la decisión de un host se vuelve a observar
+	settings    Settings         // ajustes cambiables desde el panel; nil: se usa cfg
 
 	mu    sync.RWMutex        // protege scope, hosts y los contadores de páginas
 	scope map[string]struct{} // hosts permitidos: los de las semillas
@@ -315,7 +316,7 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 		return fail(0, err.Error())
 	}
 
-	revisit := now.Add(c.cfg.RevisitInterval)
+	revisit := now.Add(c.revisitFor(ctx, u.Host))
 	switch {
 	case resp.StatusCode == 304:
 		// Sin cambios desde la última visita. Solo en hosts que dependen de JavaScript se vuelve a renderizar.

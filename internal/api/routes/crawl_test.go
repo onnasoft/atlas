@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,9 +19,12 @@ import (
 
 // fakeCrawl es un rastreador en memoria con la misma semántica de errores que el real.
 type fakeCrawl struct {
-	mu      sync.Mutex
-	seeds   map[string]crawler.Seed
-	resumen []crawler.HostSummary
+	mu          sync.Mutex
+	seeds       map[string]crawler.Seed
+	resumen     []crawler.HostSummary
+	intervalo   time.Duration
+	propios     map[string]time.Duration
+	reindexados int
 }
 
 func (f *fakeCrawl) AddSeed(_ context.Context, raw string) (crawler.Seed, error) {
@@ -172,4 +176,56 @@ func TestSemillasRastreadorDesactivado(t *testing.T) {
 	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, csrf, cookie); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("con el rastreador desactivado: %d, quería 503", rec.Code)
 	}
+}
+
+// Métodos de ajustes y reindexación del fake de administración.
+func (f *fakeCrawl) RevisitInterval(_ context.Context) time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.intervalo == 0 {
+		return 24 * time.Hour
+	}
+	return f.intervalo
+}
+
+func (f *fakeCrawl) SetRevisitInterval(_ context.Context, d time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.intervalo = d
+	return nil
+}
+
+func (f *fakeCrawl) SetHostRevisit(_ context.Context, host string, d time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if host == "" {
+		f.intervalo = d
+		return nil
+	}
+	if f.propios == nil {
+		f.propios = map[string]time.Duration{}
+	}
+	if d == 0 {
+		delete(f.propios, host)
+	} else {
+		f.propios[host] = d
+	}
+	return nil
+}
+
+func (f *fakeCrawl) HostRevisits(_ context.Context) (map[string]time.Duration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]time.Duration{}
+	for k, v := range f.propios {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (f *fakeCrawl) ReindexAll(_ context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reindexados++
+	return 766, nil
 }

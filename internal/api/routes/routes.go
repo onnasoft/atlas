@@ -85,6 +85,8 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/crawlers", cr.Page)
 	admin.GET("/crawlers/list", cr.List)
 	admin.POST("/crawlers/stop", cr.Stop)
+	admin.POST("/crawlers/revisit", cr.SetRevisit)
+	admin.POST("/crawlers/reindex", cr.Reindex)
 
 	ix := &handlers.IndexingHandler{Crawl: d.Crawl, Fetcher: d.Fetcher, UserAgent: d.UserAgent, HostCheck: d.HostCheck}
 	admin.GET("/indexing", ix.Page)

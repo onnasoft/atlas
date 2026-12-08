@@ -87,6 +87,9 @@ type CrawlState interface {
 
 	// SkipHost marca como skipped las URLs de un host que aún no se han procesado.
 	SkipHost(ctx context.Context, host string) error
+
+	// ForceRevisit programa para ya las URLs terminadas y borra su ETag, para una descarga completa.
+	ForceRevisit(ctx context.Context, now time.Time) (int64, error)
 }
 
 // Backoff devuelve la espera antes del siguiente intento tras un fallo transitorio: 30 s, duplicándose
