@@ -99,6 +99,7 @@ func main() {
 		UserAgent:    cfg.Crawl.UserAgent,
 		DocIndex:     docIndex,
 		DocReader:    docReader,
+		Settings:     cfg.Sections(),
 	})
 
 	logger.Default.Info("servidor iniciado en " + cfg.Addr)

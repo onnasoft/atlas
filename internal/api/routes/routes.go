@@ -10,6 +10,7 @@ import (
 	"github.com/onnasoft/atlas/internal/api/middleware"
 	"github.com/onnasoft/atlas/internal/api/web"
 	"github.com/onnasoft/atlas/internal/auth"
+	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/relevance"
 )
@@ -26,6 +27,7 @@ type Deps struct {
 	HostCheck    func(context.Context, string) error // nil: solo hosts públicos (crawler.CheckPublicHost)
 	DocIndex     handlers.DocumentIndex              // nil si no hay base de datos
 	DocReader    handlers.DocumentReader             // nil si el almacenamiento no está configurado
+	Settings     []config.Section                    // configuración efectiva para la pantalla de ajustes
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -62,6 +64,9 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/documents", docs.Page)
 	admin.GET("/documents-list", docs.List)
 	admin.GET("/documents/:id", docs.Detail)
+
+	st := &handlers.SettingsHandler{Sections: d.Settings}
+	admin.GET("/settings", st.Page)
 
 	as := &handlers.AdminSearchHandler{Searcher: d.Search, Languages: d.DocIndex}
 	admin.GET("/search", as.Page)
