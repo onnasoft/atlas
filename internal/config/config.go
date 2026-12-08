@@ -37,6 +37,8 @@ type Config struct {
 	StorageURL   string // vacío: no se usa el servicio de almacenamiento
 	StorageToken string
 
+	MCPToken string // vacío: el endpoint MCP para agentes no está disponible
+
 	DatabaseURL string // PostgreSQL con el estado del rastreo; obligatorio si el rastreador está activo
 }
 
@@ -73,6 +75,9 @@ type file struct {
 		URL   string `yaml:"url"`
 		Token string `yaml:"token"`
 	} `yaml:"storage"`
+	MCP struct {
+		Token string `yaml:"token"`
+	} `yaml:"mcp"`
 	Database struct {
 		URL string `yaml:"url"`
 	} `yaml:"database"`
@@ -142,6 +147,7 @@ func (f file) toConfig() (Config, error) {
 		CrawlEnabled: f.Crawler.Enabled,
 		StorageURL:   strings.TrimSpace(f.Storage.URL),
 		StorageToken: strings.TrimSpace(f.Storage.Token),
+		MCPToken:     strings.TrimSpace(f.MCP.Token),
 		DatabaseURL:  strings.TrimSpace(f.Database.URL),
 	}
 

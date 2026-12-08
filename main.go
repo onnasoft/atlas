@@ -100,6 +100,7 @@ func main() {
 		DocIndex:     docIndex,
 		DocReader:    docReader,
 		Settings:     cfg.Sections(),
+		MCPToken:     cfg.MCPToken,
 	})
 
 	logger.Default.Info("servidor iniciado en " + cfg.Addr)

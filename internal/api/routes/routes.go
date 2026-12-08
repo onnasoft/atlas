@@ -12,6 +12,7 @@ import (
 	"github.com/onnasoft/atlas/internal/auth"
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
+	"github.com/onnasoft/atlas/internal/mcp"
 	"github.com/onnasoft/atlas/internal/relevance"
 )
 
@@ -28,6 +29,7 @@ type Deps struct {
 	DocIndex     handlers.DocumentIndex              // nil si no hay base de datos
 	DocReader    handlers.DocumentReader             // nil si el almacenamiento no está configurado
 	Settings     []config.Section                    // configuración efectiva para la pantalla de ajustes
+	MCPToken     string                              // vacío: no se monta /mcp
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -39,6 +41,13 @@ func Register(r *gin.Engine, d Deps) {
 	r.GET("/health", handlers.Health)
 	r.GET("/api/v1/status", handlers.Status)
 	r.StaticFS("/static", http.FS(web.StaticFS()))
+
+	// Endpoint MCP para agentes: solo con token configurado y almacenamiento disponible. No usa sesión
+	// ni CSRF; cada petición lleva el token en Authorization.
+	if d.MCPToken != "" && d.Search != nil {
+		srv := &mcp.Server{Searcher: d.Search}
+		r.POST("/mcp", gin.WrapH(mcp.Authorize(d.MCPToken, srv)))
+	}
 
 	// Rutas del panel: sesión, protección CSRF y cabeceras de seguridad.
 	auths := &handlers.AuthHandler{Auth: d.Auth, CookieSecure: d.CookieSecure}

@@ -48,6 +48,7 @@ func (c Config) Sections() []Section {
 			{"Database (PostgreSQL)", configured(c.DatabaseURL != "")},
 			{"Storage URL", c.StorageURL},
 			{"Storage token", configured(c.StorageToken != "")},
+			{"MCP endpoint for agents", configured(c.MCPToken != "")},
 		}},
 	}
 }

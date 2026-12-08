@@ -158,10 +158,11 @@ The architecture is intentionally designed to evolve without requiring every com
   - Throughput de indexación (20 documentos, 120 fragmentos, secuencial): 54 s en total, 2,2 fragmentos/s, 0,37 documentos/s.
 
 ### Phase 7 — Integrations
-- [ ] Implement an MCP adapter.
-- [ ] Expose a search tool for AI agents.
-- [ ] Explore a conversational interface.
-- [ ] Evaluate additional integrations.
+- [x] Implement an MCP adapter. (`POST /mcp`, JSON-RPC 2.0 sobre HTTP, protocolo 2025-06-18; `internal/mcp`.)
+- [x] Expose a search tool for AI agents. (`search_documents`: `query`, `limit`, `mode` lexical|hybrid, `language`.)
+  - Acceso con `Authorization: Bearer <token>`, definido en `ATLAS_MCP_TOKEN`. Sin token, el endpoint no existe.
+- [ ] Explore a conversational interface. (Pendiente: decidir si basta con el endpoint MCP o si hace falta un chat en el panel.)
+- [ ] Evaluate additional integrations. (Pendiente: evaluación de otros conectores.)
 
 ### Phase 8 — Browser Worker
 - [ ] Implement the TypeScript worker.
