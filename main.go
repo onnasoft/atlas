@@ -58,10 +58,12 @@ func main() {
 
 	// Destino de los documentos procesados: atlas-storage, si está configurado.
 	var sink document.Sink
+	var searcher handlers.Searcher
 	if cfg.StorageURL != "" {
 		client := storage.New(cfg.StorageURL, cfg.StorageToken)
 		checkStorage(client, cfg.StorageURL)
 		sink = client
+		searcher = client
 	}
 
 	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
@@ -79,6 +81,7 @@ func main() {
 		Auth:         authSvc,
 		CookieSecure: cfg.CookieSecure,
 		Crawl:        crawlAdmin,
+		Search:       searcher,
 	})
 
 	logger.Default.Info("servidor iniciado en " + cfg.Addr)

@@ -16,6 +16,7 @@ type Deps struct {
 	Auth         *auth.Service
 	CookieSecure bool
 	Crawl        handlers.CrawlAdmin // nil si el rastreador está desactivado
+	Search       handlers.Searcher   // nil si el almacenamiento no está configurado
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -47,4 +48,8 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/crawl/seeds", crawl.ListSeeds)
 	admin.POST("/crawl/seeds", crawl.AddSeed)
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
+
+	// La búsqueda devuelve contenido rastreado y requiere la misma sesión que el resto del panel.
+	search := &handlers.SearchHandler{Searcher: d.Search}
+	app.GET("/api/v1/search", middleware.RequireAPIAuth(), search.Lexical)
 }

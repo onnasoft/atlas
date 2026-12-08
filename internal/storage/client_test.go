@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/onnasoft/atlas/internal/document"
+	"github.com/onnasoft/atlas/internal/search"
 )
 
 // servidor imita el contrato de atlas-storage y exige el token Bearer.
@@ -56,7 +57,23 @@ func servidor(t *testing.T, token string) *httptest.Server {
 		if !autorizado(w, r) {
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"results": []SearchResult{{ID: "abc", URL: "https://a.org/", Score: 0.9}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": "abc", "url": "https://a.org/", "score": 0.9}}})
+	})
+	mux.HandleFunc("POST /v1/search/lexical", func(w http.ResponseWriter, r *http.Request) {
+		if !autorizado(w, r) {
+			return
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["query"] == "" {
+			http.Error(w, `{"error":"query no puede estar vacía"}`, http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]any{{"document_id": "abc", "chunk_id": "c1", "url": "https://a.org/", "title": "A",
+				"heading": "H", "ordinal": 0, "snippet": "hola <mark>mundo</mark>", "score": 2.5}},
+			"total": 1, "limit": in["limit"], "offset": 0,
+		})
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -86,8 +103,15 @@ func TestClienteFlujoCompleto(t *testing.T) {
 		t.Errorf("DeleteDocument: %v", err)
 	}
 	results, err := c.Search(ctx, []float32{0.1, 0.2}, 5)
-	if err != nil || len(results) != 1 || results[0].Score != 0.9 {
+	if err != nil || len(results) != 1 || results[0].Score != 0.9 || results[0].DocumentID != "abc" {
 		t.Errorf("Search = %+v, %v", results, err)
+	}
+	page, err := c.LexicalSearch(ctx, search.Query{Text: "hola", Limit: 5, Source: "html"})
+	if err != nil || page.Total != 1 || len(page.Hits) != 1 || page.Hits[0].Snippet != "hola <mark>mundo</mark>" || page.Hits[0].ChunkID != "c1" {
+		t.Errorf("LexicalSearch = %+v, %v", page, err)
+	}
+	if _, err := c.LexicalSearch(ctx, search.Query{Text: "", Limit: 5}); err == nil {
+		t.Error("una consulta vacía debe devolver el error del servicio")
 	}
 }
 

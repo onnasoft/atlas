@@ -116,3 +116,14 @@ func SecurityHeaders() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// RequireAPIAuth exige sesión en las rutas JSON de la API: responde 401 en vez de redirigir al login.
+func RequireAPIAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, sess, ok := CurrentSession(c); !ok || !sess.Authenticated {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Inicia sesión para usar la búsqueda."})
+			return
+		}
+		c.Next()
+	}
+}

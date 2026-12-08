@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/onnasoft/atlas/internal/document"
+	"github.com/onnasoft/atlas/internal/search"
 )
 
 // ErrNotFound indica que el documento no existe en el servicio.
@@ -60,7 +61,10 @@ type Provider interface {
 	PutDocument(ctx context.Context, in DocumentInput) (PutResult, error)
 	GetDocument(ctx context.Context, id string) (Document, error)
 	DeleteDocument(ctx context.Context, id string) error
-	Search(ctx context.Context, vector []float32, limit int) ([]SearchResult, error)
+	// Search busca por similitud semántica con el vector de la consulta.
+	Search(ctx context.Context, vector []float32, limit int) ([]search.Hit, error)
+	// LexicalSearch busca por texto con ranking BM25, frases y filtros.
+	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 }
 
 // PutResult es la respuesta a PutDocument.
@@ -69,15 +73,6 @@ type PutResult struct {
 	URL       string    `json:"url"`
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// SearchResult es un resultado de búsqueda semántica.
-type SearchResult struct {
-	ID      string  `json:"id"`
-	URL     string  `json:"url"`
-	Title   string  `json:"title"`
-	Snippet string  `json:"snippet"`
-	Score   float64 `json:"score"`
 }
 
 // Client habla con el servicio atlas-storage. Es seguro para uso concurrente.
@@ -141,15 +136,41 @@ func (c *Client) DeleteDocument(ctx context.Context, id string) error {
 
 // Search busca los documentos más parecidos al vector de una consulta. limit va de 1 a 50.
 // El vector lo calcula Atlas con el mismo modelo que los documentos.
-func (c *Client) Search(ctx context.Context, vector []float32, limit int) ([]SearchResult, error) {
+func (c *Client) Search(ctx context.Context, vector []float32, limit int) ([]search.Hit, error) {
 	var out struct {
-		Results []SearchResult `json:"results"`
+		Results []struct {
+			ID      string  `json:"id"`
+			URL     string  `json:"url"`
+			Title   string  `json:"title"`
+			Snippet string  `json:"snippet"`
+			Score   float64 `json:"score"`
+		} `json:"results"`
 	}
 	body := map[string]any{"vector": vector, "limit": limit}
 	if err := c.do(ctx, http.MethodPost, "/v1/search", body, &out); err != nil {
 		return nil, err
 	}
-	return out.Results, nil
+	hits := make([]search.Hit, 0, len(out.Results))
+	for _, r := range out.Results {
+		hits = append(hits, search.Hit{DocumentID: r.ID, URL: r.URL, Title: r.Title, Snippet: r.Snippet, Score: r.Score})
+	}
+	return hits, nil
+}
+
+// LexicalSearch consulta el índice de texto del servicio. Los filtros vacíos no se envían.
+func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	body := map[string]any{"query": q.Text, "limit": q.Limit, "offset": q.Offset}
+	if q.Source != "" {
+		body["source"] = q.Source
+	}
+	if q.URLPrefix != "" {
+		body["url_prefix"] = q.URLPrefix
+	}
+	var out search.Page
+	if err := c.do(ctx, http.MethodPost, "/v1/search/lexical", body, &out); err != nil {
+		return search.Page{}, err
+	}
+	return out, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {

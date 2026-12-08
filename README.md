@@ -133,12 +133,12 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Add integration tests for the Worker adapter and D1 operations.
 
 ### Phase 5 — Search and retrieval
-- [ ] Implement lexical search with D1 FTS5.
-- [ ] Use BM25 ranking and support phrase queries.
-- [ ] Expose text search through the Atlas API.
-- [ ] Add filters and pagination.
+- [x] Implement lexical search with D1 FTS5.
+- [x] Use BM25 ranking and support phrase queries.
+- [x] Expose text search through the Atlas API.
+- [x] Add filters and pagination.
 - [ ] Evaluate lexical retrieval relevance.
-- [ ] Define a common search result model independent of the search backend.
+- [x] Define a common search result model independent of the search backend.
 
 ### Phase 6 — Semantic and hybrid retrieval
 - [x] Select and configure an embedding model and its dimensions.
@@ -379,6 +379,19 @@ embeddings:
 | `embeddings.timeout` | Timeout per request. Default `60s`. |
 
 The client rejects responses from a different model, vectors with the wrong size, and responses that do not match the request. A document is embedded only when it is about to be sent to the storage, so unchanged pages and duplicates cost nothing.
+
+## Search
+
+Two searches, both returning the same result model (`internal/search`: `Hit` and `Page`):
+
+- **Lexical** (`GET /api/v1/search`): full text with FTS5 and BM25 ranking, over chunks. Phrases go in quotes: `q="caché del navegador"`. Filters: `source` (`html` or `markdown`) and `url_prefix`. Pagination: `limit` (1 to 50, default 10) and `offset`. Requires an admin session, like the rest of the panel: search returns crawled content, and it stays private until you decide otherwise.
+- **Semantic**: the storage client sends the query vector computed by Atlas. There is no endpoint for it yet; it arrives with hybrid retrieval in phase 6.
+
+```bash
+curl -b cookies.txt "http://localhost:8080/api/v1/search?q=%22cach%C3%A9+del+navegador%22&source=html&limit=10"
+```
+
+Relevance is measured on a small fixed set in the storage tests. It shows the ranking works on simple cases; it is not an evaluation of quality on a real corpus, so that item stays open.
 
 ## Storage service
 
