@@ -42,11 +42,15 @@ func (d *Documents) Lookup(ctx context.Context, doc document.Document) (document
 		rec = document.Record{Version: version}
 	}
 
+	// Solo es duplicado de un documento creado antes que él. Si el documento ya existe, es original
+	// cuando es el más antiguo del grupo; así un original vuelto a rastrear nunca apunta a su propio duplicado.
 	var dup string
 	err = d.pool.QueryRow(ctx, `
-		SELECT id FROM documents
-		 WHERE content_hash = $1 AND id <> $2
-		 ORDER BY created_at, id
+		SELECT o.id FROM documents o
+		  LEFT JOIN documents self ON self.id = $2
+		 WHERE o.content_hash = $1 AND o.id <> $2
+		   AND (self.id IS NULL OR (o.created_at, o.id) < (self.created_at, self.id))
+		 ORDER BY o.created_at, o.id
 		 LIMIT 1`, doc.ContentHash, doc.ID).Scan(&dup)
 	switch {
 	case err == nil:

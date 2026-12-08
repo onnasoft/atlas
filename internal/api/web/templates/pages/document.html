@@ -1,0 +1,48 @@
+{{define "body"}}
+<div x-data="{ collapsed: false, mobileOpen: false }" class="flex h-full min-h-screen bg-slate-100 text-slate-900">
+  {{template "sidebar" .}}
+
+  <div x-show="mobileOpen" x-cloak @click="mobileOpen = false"
+       class="fixed inset-0 z-30 bg-slate-950/60 md:hidden" aria-hidden="true"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    {{template "app_header" .}}
+
+    <main class="flex-1 p-6 lg:p-8">
+      <div class="max-w-4xl">
+        <a href="/admin/documents" class="text-sm font-medium text-sky-700 hover:underline">← All documents</a>
+
+        {{if .Notice}}
+        <div role="alert" class="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{.Notice}}</div>
+        {{end}}
+
+        {{if .Found}}
+        <h1 class="mt-4 break-words text-2xl font-semibold tracking-tight text-slate-900">{{if .Summary.Title}}{{.Summary.Title}}{{else}}Untitled{{end}}</h1>
+        <a href="{{.Summary.URL}}" target="_blank" rel="noopener noreferrer" class="mt-1 block break-all text-sm text-sky-700 hover:underline">{{.Summary.URL}}</a>
+
+        <dl class="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-4">
+          <div><dt class="text-xs uppercase tracking-wide text-slate-500">Version</dt><dd class="tabular-nums">{{.Summary.Version}}</dd></div>
+          <div><dt class="text-xs uppercase tracking-wide text-slate-500">Fragments</dt><dd class="tabular-nums">{{.Summary.ChunkCount}}</dd></div>
+          <div><dt class="text-xs uppercase tracking-wide text-slate-500">Updated</dt><dd>{{.Summary.UpdatedAt.Format "2006-01-02 15:04:05"}}</dd></div>
+          <div><dt class="text-xs uppercase tracking-wide text-slate-500">Duplicate of</dt><dd class="break-all">{{if .Summary.DuplicateOf}}<a class="text-sky-700 hover:underline" href="/admin/documents/{{.Summary.DuplicateOf}}">{{.Summary.DuplicateOf}}</a>{{else}}—{{end}}</dd></div>
+        </dl>
+
+        {{if .Storage}}
+        {{if .Metadata}}
+        <section class="mt-6" aria-labelledby="meta-titulo">
+          <h2 id="meta-titulo" class="text-sm font-semibold text-slate-900">Metadata</h2>
+          <pre class="mt-2 whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-700">{{.Metadata}}</pre>
+        </section>
+        {{end}}
+        <section class="mt-6" aria-labelledby="contenido-titulo">
+          <h2 id="contenido-titulo" class="text-sm font-semibold text-slate-900">Content</h2>
+          <pre class="mt-2 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-800">{{.Content}}</pre>
+          {{if .Truncated}}<p class="mt-2 text-xs text-slate-500">Showing the beginning of the content.</p>{{end}}
+        </section>
+        {{end}}
+        {{end}}
+      </div>
+    </main>
+  </div>
+</div>
+{{end}}

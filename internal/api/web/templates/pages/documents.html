@@ -1,0 +1,32 @@
+{{define "body"}}
+<div x-data="{ collapsed: false, mobileOpen: false }" class="flex h-full min-h-screen bg-slate-100 text-slate-900">
+  {{template "sidebar" .}}
+
+  <div x-show="mobileOpen" x-cloak @click="mobileOpen = false"
+       class="fixed inset-0 z-30 bg-slate-950/60 md:hidden" aria-hidden="true"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    {{template "app_header" .}}
+
+    <main class="flex-1 p-6 lg:p-8">
+      <div class="max-w-5xl">
+        <p class="text-sm font-medium text-sky-600">Content</p>
+        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Documents</h1>
+        <p class="mt-2 text-slate-600">Pages Atlas has downloaded and stored. Search by URL or title.</p>
+
+        {{if .Notice}}
+        <div role="alert" class="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{.Notice}}</div>
+        {{else}}
+        <form hx-get="/admin/documents-list" hx-target="#documentos" hx-swap="innerHTML" hx-trigger="submit, input changed delay:400ms from:#buscar" class="mt-6 flex gap-2">
+          <label for="buscar" class="sr-only">Search documents</label>
+          <input id="buscar" name="q" type="search" value="{{.Query}}" maxlength="200" placeholder="Search by URL or title"
+                 class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+          <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Search</button>
+        </form>
+        <div id="documentos" class="mt-4" hx-get="/admin/documents-list?q={{.Query}}" hx-trigger="load"></div>
+        {{end}}
+      </div>
+    </main>
+  </div>
+</div>
+{{end}}

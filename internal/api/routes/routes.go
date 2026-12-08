@@ -24,6 +24,8 @@ type Deps struct {
 	Fetcher      *crawler.Fetcher                    // descarga robots.txt para la pantalla de indexación
 	UserAgent    string                              // el mismo que usa el rastreador
 	HostCheck    func(context.Context, string) error // nil: solo hosts públicos (crawler.CheckPublicHost)
+	DocIndex     handlers.DocumentIndex              // nil si no hay base de datos
+	DocReader    handlers.DocumentReader             // nil si el almacenamiento no está configurado
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -55,6 +57,11 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/crawl/seeds", crawl.ListSeeds)
 	admin.POST("/crawl/seeds", crawl.AddSeed)
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
+
+	docs := &handlers.DocumentsHandler{Index: d.DocIndex, Reader: d.DocReader}
+	admin.GET("/documents", docs.Page)
+	admin.GET("/documents-list", docs.List)
+	admin.GET("/documents/:id", docs.Detail)
 
 	cr := &handlers.CrawlersHandler{Crawl: d.Crawl}
 	admin.GET("/crawlers", cr.Page)
