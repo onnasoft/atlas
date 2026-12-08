@@ -1,0 +1,23 @@
+{
+  "name": "atlas-browser-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Renderiza páginas con JavaScript para el rastreador de Atlas. Recibe peticiones por NATS y responde con el HTML renderizado.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "node --test test/",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nats-io/transport-node": "^3.5.0",
+    "playwright-core": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

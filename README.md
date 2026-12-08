@@ -165,10 +165,11 @@ The architecture is intentionally designed to evolve without requiring every com
 - [ ] Evaluate additional integrations. (Pendiente: evaluación de otros conectores.)
 
 ### Phase 8 — Browser Worker
-- [ ] Implement the TypeScript worker.
-- [ ] Integrate Playwright.
-- [ ] Define communication between the Go core and browser workers.
-- [ ] Add execution limits and worker lifecycle management.
+- [x] Implement the TypeScript worker. (`browser-worker/`, Node 22+, sin paso de compilación.)
+- [x] Integrate Playwright. (`playwright-core` con el Chrome del sistema; `ATLAS_BROWSER_EXECUTABLE`.)
+- [x] Define communication between the Go core and browser workers. (NATS request/reply en `atlas.browser.render`, cola `browser`; JSON `{url}` → `{ok, status, html, truncated}` o `{ok:false, code, error}`.)
+- [x] Add execution limits and worker lifecycle management. (Concurrencia, tiempo máximo por página, reinicio del navegador tras `ATLAS_BROWSER_MAX_RENDERS`, apagado ordenado con drenaje.)
+- Pendiente: que el crawler en Go delegue en el worker cuando una página no tenga contenido sin JavaScript.
 
 ## Design Principles
 
