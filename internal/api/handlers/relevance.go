@@ -5,6 +5,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -48,7 +49,6 @@ type judgmentRow struct {
 	Title      string
 	Heading    string
 	Snippet    template.HTML
-	Score      float64
 	Grade      int
 	Botones    []botonGrado
 }
@@ -64,7 +64,7 @@ type botonGrado struct {
 // reportePage son los datos del informe.
 type reportePage struct {
 	Notice    string
-	Resumen   relevance.Summary
+	Resumen   relevance.Comparison
 	Consultas []relevance.QueryResult
 }
 
@@ -153,18 +153,24 @@ func (h *RelevanceHandler) Report(c *gin.Context) {
 		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: msgRelevanceNoSearch})
 		return
 	}
-	resultados, resumen, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
+	resultados, comparacion, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("could not compute the relevance report")
 		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: "Could not compute the report. Check that storage is responding."})
 		return
 	}
-	renderPartialHTML(c, "relevance", "relevance_report", reportePage{Resumen: resumen, Consultas: resultados})
+	renderPartialHTML(c, "relevance", "relevance_report", reportePage{Resumen: comparacion, Consultas: resultados})
 }
 
-// resultados ejecuta la búsqueda y une cada resultado con la nota que ya tiene.
+// resultados junta los primeros resultados de la búsqueda léxica y de la híbrida, sin repetir fragmentos,
+// y une cada uno con la nota que ya tiene. El orden es por id de fragmento, no por puntaje ni por modo,
+// para que quien juzga no vea de dónde viene cada resultado.
 func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgmentRow, error) {
-	page, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK})
+	lexico, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK})
+	if err != nil {
+		return nil, err
+	}
+	hibrido, err := h.Searcher.HybridSearch(ctx, search.Query{Text: q, Limit: relevanceK})
 	if err != nil {
 		return nil, err
 	}
@@ -172,8 +178,21 @@ func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgment
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]judgmentRow, 0, len(page.Hits))
-	for _, hit := range page.Hits {
+	vistos := map[string]bool{}
+	var hits []search.Hit
+	for _, page := range []search.Page{lexico, hibrido} {
+		for _, hit := range page.Hits {
+			if vistos[hit.ChunkID] {
+				continue
+			}
+			vistos[hit.ChunkID] = true
+			hits = append(hits, hit)
+		}
+	}
+	sort.Slice(hits, func(i, j int) bool { return hits[i].ChunkID < hits[j].ChunkID })
+
+	rows := make([]judgmentRow, 0, len(hits))
+	for _, hit := range hits {
 		grado := -1
 		if g, ok := notas[hit.ChunkID]; ok {
 			grado = g
@@ -181,7 +200,7 @@ func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgment
 		rows = append(rows, judgmentRow{
 			Query: q, ChunkID: hit.ChunkID, DocumentID: hit.DocumentID, URL: hit.URL,
 			Title: hit.Title, Heading: hit.Heading, Snippet: resaltar(hit.Snippet),
-			Score: hit.Score, Grade: grado, Botones: botones(grado),
+			Grade: grado, Botones: botones(grado),
 		})
 	}
 	return rows, nil

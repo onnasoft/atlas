@@ -10,21 +10,37 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// buscadorFijo devuelve, para cada consulta, los fragmentos en el orden dado.
+// buscadorFijo devuelve, para cada consulta, los fragmentos en el orden dado. hibrido, si no es nil,
+// reemplaza el orden de la búsqueda híbrida; si no, la híbrida devuelve lo mismo que la léxica.
 type buscadorFijo struct {
-	hits map[string][]string
-	err  error
+	hits    map[string][]string
+	hibrido map[string][]string
+	err     error
 }
 
 func (b buscadorFijo) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
 	if b.err != nil {
 		return search.Page{}, b.err
 	}
+	return paginaDe(b.hits[q.Text]), nil
+}
+
+func (b buscadorFijo) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	if b.hibrido == nil {
+		return b.LexicalSearch(ctx, q)
+	}
+	if b.err != nil {
+		return search.Page{}, b.err
+	}
+	return paginaDe(b.hibrido[q.Text]), nil
+}
+
+func paginaDe(ids []string) search.Page {
 	var hits []search.Hit
-	for _, id := range b.hits[q.Text] {
+	for _, id := range ids {
 		hits = append(hits, search.Hit{ChunkID: id})
 	}
-	return search.Page{Hits: hits}, nil
+	return search.Page{Hits: hits}
 }
 
 // almacenMemoria guarda los juicios en un mapa.
@@ -75,7 +91,7 @@ func TestReportUsaLosJuiciosYCuentaLoNoJuzgadoComoNoRelevante(t *testing.T) {
 		"a": {"c3", "c2", "nuevo"}, // "nuevo" no está juzgado: cuenta como 0
 		"b": {"x"},
 	}}
-	results, sum, err := Report(t.Context(), busq, st, 10)
+	results, cmp, err := Report(t.Context(), busq, st, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,25 +100,50 @@ func TestReportUsaLosJuiciosYCuentaLoNoJuzgadoComoNoRelevante(t *testing.T) {
 	}
 
 	a := results[0]
-	if !a.Evaluable || a.Judged != 3 || a.Score.Unjudged != 1 {
+	if !a.Lexical.Evaluable || a.Judged != 3 || a.Lexical.Score.Unjudged != 1 {
 		t.Errorf("consulta a: %+v", a)
 	}
 	// ranked = [0, 2, 0]; judged = {1, 2, 0}; ideal = [2, 1]
 	// DCG = 3/log2(3) = 1.89279; IDCG = 3 + 1/log2(3) = 3.63093; nDCG = 0.52140
 	wantNDCG := (3 / math.Log2(3)) / (3 + 1/math.Log2(3))
-	if math.Abs(a.Score.NDCG-wantNDCG) > 1e-9 {
-		t.Errorf("nDCG = %f, quiero %f", a.Score.NDCG, wantNDCG)
+	if math.Abs(a.Lexical.Score.NDCG-wantNDCG) > 1e-9 {
+		t.Errorf("nDCG = %f, quiero %f", a.Lexical.Score.NDCG, wantNDCG)
 	}
 	// Relevantes juzgados: c1 y c2. Solo c2 se devuelve, así que recall = 1/2.
-	if math.Abs(a.Score.MRR-0.5) > 1e-9 || math.Abs(a.Score.Recall-0.5) > 1e-9 {
-		t.Errorf("MRR=%f recall=%f", a.Score.MRR, a.Score.Recall)
+	if math.Abs(a.Lexical.Score.MRR-0.5) > 1e-9 || math.Abs(a.Lexical.Score.Recall-0.5) > 1e-9 {
+		t.Errorf("MRR=%f recall=%f", a.Lexical.Score.MRR, a.Lexical.Score.Recall)
 	}
 
-	if results[1].Evaluable {
+	if results[1].Lexical.Evaluable {
 		t.Errorf("consulta b sin relevantes no debe ser evaluable: %+v", results[1])
 	}
-	if sum.Queries != 1 || math.Abs(sum.NDCG-wantNDCG) > 1e-9 {
-		t.Errorf("resumen = %+v (solo cuenta la consulta evaluable)", sum)
+	if cmp.Lexical.Queries != 1 || math.Abs(cmp.Lexical.NDCG-wantNDCG) > 1e-9 {
+		t.Errorf("resumen léxico = %+v (solo cuenta la consulta evaluable)", cmp.Lexical)
+	}
+	// Sin orden híbrido propio, ambos modos coinciden.
+	if cmp.Hybrid.Queries != 1 || math.Abs(cmp.Hybrid.NDCG-cmp.Lexical.NDCG) > 1e-9 {
+		t.Errorf("sin orden híbrido propio, resumen híbrido = %+v, léxico = %+v", cmp.Hybrid, cmp.Lexical)
+	}
+}
+
+func TestReportComparaLexicoConHibrido(t *testing.T) {
+	st := almacenMemoria{}
+	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c1", Grade: 2})
+	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c2", Grade: 0})
+	// Léxico encuentra c2 primero; híbrido pone c1 (muy relevante) primero.
+	busq := buscadorFijo{
+		hits:    map[string][]string{"a": {"c2", "c1"}},
+		hibrido: map[string][]string{"a": {"c1", "c2"}},
+	}
+	results, cmp, err := Report(t.Context(), busq, st, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].Lexical.Score.MRR != 0.5 || results[0].Hybrid.Score.MRR != 1 {
+		t.Errorf("MRR léxico %f, híbrido %f; quiero 0.5 y 1", results[0].Lexical.Score.MRR, results[0].Hybrid.Score.MRR)
+	}
+	if cmp.Hybrid.NDCG <= cmp.Lexical.NDCG {
+		t.Errorf("el híbrido debe puntuar más alto: léxico %f, híbrido %f", cmp.Lexical.NDCG, cmp.Hybrid.NDCG)
 	}
 }
 

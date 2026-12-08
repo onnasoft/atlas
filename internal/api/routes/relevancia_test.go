@@ -197,3 +197,38 @@ func TestRelevanciaInformeCalculaMetricas(t *testing.T) {
 		t.Error("el informe debe enlazar cada consulta para abrirla")
 	}
 }
+
+// buscadorMixto devuelve resultados distintos en léxico y en híbrido, con un fragmento repetido.
+type buscadorMixto struct{}
+
+func (buscadorMixto) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
+	return search.Page{Hits: []search.Hit{
+		{ChunkID: "c1", DocumentID: "d1", URL: "https://a.org/1", Title: "Uno", Snippet: "x"},
+		{ChunkID: "c2", DocumentID: "d2", URL: "https://a.org/2", Title: "Dos", Snippet: "y"},
+	}}, nil
+}
+
+func (buscadorMixto) HybridSearch(_ context.Context, q search.Query) (search.Page, error) {
+	return search.Page{Hits: []search.Hit{
+		{ChunkID: "c3", DocumentID: "d3", URL: "https://a.org/3", Title: "Tres", Snippet: "z"},
+		{ChunkID: "c1", DocumentID: "d1", URL: "https://a.org/1", Title: "Uno", Snippet: "x"},
+	}}, nil
+}
+
+func TestRelevanciaJuegaConLaUnionDeLexicoEHibrido(t *testing.T) {
+	almacen := &almacenRelevancia{}
+	r := appConRastreador(t, routes.Deps{Search: buscadorMixto{}, Judgments: almacen})
+	cookie, _ := sesionAdmin(t, r)
+
+	rec := send(r, http.MethodGet, "/admin/relevance?q=caché", nil, nil, cookie)
+	body := rec.Body.String()
+	for _, id := range []string{`id="fila-c1"`, `id="fila-c2"`, `id="fila-c3"`} {
+		if strings.Count(body, id) != 1 {
+			t.Errorf("%s debe aparecer una vez en la lista de juicio; body: %s", id, body)
+		}
+	}
+	// Sin puntaje ni origen visible: quien juzga no ve de qué modo vino cada resultado.
+	if strings.Contains(body, `title="Search score"`) {
+		t.Error("la lista de juicio no debe mostrar el puntaje de búsqueda")
+	}
+}

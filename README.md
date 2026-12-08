@@ -143,7 +143,7 @@ The architecture is intentionally designed to evolve without requiring every com
 ### Phase 6 — Semantic and hybrid retrieval
 - [x] Select and configure an embedding model and its dimensions. (`@cf/baai/bge-m3`, 1024.)
 - [x] Implement the embedding provider, initially using Workers AI or an external model. (Workers AI, inside the storage.)
-- [x] Generate embeddings for document chunks. (Un vector por fragmento, en el Worker; pendiente de desplegar.)
+- [x] Generate embeddings for document chunks. (Un vector por fragmento, desplegado en el Worker.)
 - [x] Provision Cloudflare Vectorize and define its index configuration. (`atlas-documents-m3`, 1024, coseno.)
 - [x] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
 - [x] Store stable document and chunk identifiers in Vectorize metadata.
@@ -153,7 +153,9 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Implement idempotent retries for partial indexing failures. (Estado `pending` y `reindex`.)
 - [x] Track indexing states and reconcile D1 records with Vectorize. (`chunks.embedding_model`, `reindex`.)
 - [x] Implement incremental updates and stale-vector cleanup.
-- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Pendiente: no hay un conjunto de consultas juzgadas para la búsqueda híbrida ni medición de latencia.)
+- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Medidos: latencia y throughput, ver abajo. Pendiente: recall y calidad de ranking, porque no hay un conjunto de consultas juzgadas para la búsqueda híbrida.)
+  - Latencia (Worker, 10 consultas × 3 repeticiones): léxica p50 262 ms, p95 297 ms; híbrida p50 760 ms, p95 1194 ms.
+  - Throughput de indexación (20 documentos, 120 fragmentos, secuencial): 54 s en total, 2,2 fragmentos/s, 0,37 documentos/s.
 
 ### Phase 7 — Integrations
 - [ ] Implement an MCP adapter.

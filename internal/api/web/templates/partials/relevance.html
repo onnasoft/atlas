@@ -6,7 +6,6 @@
       <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="break-all text-xs text-sky-700 hover:underline">{{.URL}}</a>
       {{if .Heading}}<p class="mt-1 text-xs text-slate-500">{{.Heading}}</p>{{end}}
     </div>
-    <span class="shrink-0 text-xs tabular-nums text-slate-400" title="Search score">{{printf "%.2f" .Score}}</span>
   </div>
   <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
   {{template "relevance_judge" .}}
@@ -32,11 +31,12 @@
   {{if .Notice}}
   <p class="text-sm text-amber-800">{{.Notice}}</p>
   {{else if .Consultas}}
+  <p class="mb-4 text-xs text-slate-500">Promedios sobre las consultas evaluables ({{.Resumen.Lexical.Queries}} de {{len .Consultas}}). Los resultados sin juzgar cuentan como no relevantes.</p>
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Evaluable queries</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{.Resumen.Queries}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.NDCG}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">MRR</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.MRR}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Recall}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · texto</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Lexical.NDCG}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · híbrido</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Hybrid.NDCG}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · texto</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Lexical.Recall}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · híbrido</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Hybrid.Recall}}</dd></div>
   </dl>
   <div class="mt-5 overflow-x-auto">
     <table class="min-w-full text-left text-sm">
@@ -44,9 +44,12 @@
         <tr>
           <th scope="col" class="py-2 pr-4 font-medium">Query</th>
           <th scope="col" class="py-2 pr-4 font-medium">Judged</th>
-          <th scope="col" class="py-2 pr-4 font-medium">nDCG@10</th>
-          <th scope="col" class="py-2 pr-4 font-medium">MRR</th>
-          <th scope="col" class="py-2 font-medium">Recall@10</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Text nDCG</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Text MRR</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Text recall</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Hybrid nDCG</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Hybrid MRR</th>
+          <th scope="col" class="py-2 font-medium">Hybrid recall</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
@@ -54,12 +57,19 @@
         <tr>
           <td class="py-2 pr-4"><a href="/admin/relevance?q={{.Query | urlquery}}" class="text-sky-700 hover:underline">{{.Query}}</a></td>
           <td class="py-2 pr-4 tabular-nums">{{.Judged}}</td>
-          {{if .Evaluable}}
-          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Score.NDCG}}</td>
-          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Score.MRR}}</td>
-          <td class="py-2 tabular-nums">{{printf "%.3f" .Score.Recall}}</td>
+          {{if .Lexical.Evaluable}}
+          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Lexical.Score.NDCG}}</td>
+          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Lexical.Score.MRR}}</td>
+          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Lexical.Score.Recall}}</td>
           {{else}}
-          <td colspan="3" class="py-2 text-slate-500">No judged relevant results: cannot be measured.</td>
+          <td colspan="3" class="py-2 pr-4 text-slate-500">Not measurable.</td>
+          {{end}}
+          {{if .Hybrid.Evaluable}}
+          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Hybrid.Score.NDCG}}</td>
+          <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Hybrid.Score.MRR}}</td>
+          <td class="py-2 tabular-nums">{{printf "%.3f" .Hybrid.Score.Recall}}</td>
+          {{else}}
+          <td colspan="3" class="py-2 text-slate-500">Not measurable.</td>
           {{end}}
         </tr>
         {{end}}
