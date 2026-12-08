@@ -26,6 +26,7 @@ type Deps struct {
 	Judgments    relevance.Store                                     // nil if there is no database
 	Candidates   handlers.CandidateReviewer                          // nil if there is no database
 	Suggest      func(ctx context.Context) (assistant.Result, error) // nil if the assistant is not configured
+	Grades       handlers.GradeSuggester                             // nil if the assistant is not configured
 	Fetcher      *crawler.Fetcher                                    // downloads robots.txt for the indexing screen
 	UserAgent    string                                              // the same one the crawler uses
 	HostCheck    func(context.Context, string) error                 // nil: public hosts only (crawler.CheckPublicHost)
@@ -97,11 +98,12 @@ func Register(r *gin.Engine, d Deps) {
 	admin.POST("/indexing/start", ix.Start)
 	admin.GET("/indexing/progress", ix.Progress)
 
-	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest}
+	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest, Grades: d.Grades}
 	admin.GET("/relevance", rel.Page)
 	admin.POST("/relevance/judgment", rel.Judge)
 	admin.POST("/relevance/candidate", rel.Review)
 	admin.POST("/relevance/suggest", rel.Suggest)
+	admin.POST("/relevance/grades", rel.SuggestGrades)
 	admin.GET("/relevance/report", rel.Report)
 
 	// Search returns crawled content and requires the same session as the rest of the panel.

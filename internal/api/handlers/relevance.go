@@ -33,8 +33,16 @@ type RelevanceHandler struct {
 	Searcher   relevance.Searcher // nil if the storage is not configured
 	Store      relevance.Store    // nil if there is no database
 	Candidates CandidateReviewer  // nil if there is no database
-	// Suggest runs the assistant and saves its proposals. nil if the assistant is not configured.
+	// SuggestQueries runs the assistant and saves its proposed queries. nil if it is not configured.
 	SuggestQueries func(ctx context.Context) (assistant.Result, error)
+	// Grades suggests grades for a query's results. nil if it is not configured.
+	Grades GradeSuggester
+}
+
+// GradeSuggester suggests grades for a query and reads them back. A suggestion is never a judgment.
+type GradeSuggester interface {
+	SuggestGrades(ctx context.Context, query string) (assistant.GradeSummary, error)
+	Suggestions(ctx context.Context, query string) (map[string]assistant.Suggestion, error)
 }
 
 // CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
@@ -55,6 +63,11 @@ type relevancePage struct {
 	Rows       []judgmentRow
 	Candidates []assistant.Stored
 	CanSuggest bool
+	// CanSuggestGrades enables the button that asks the assistant for grades on this query's results.
+	CanSuggestGrades bool
+	// QueryExpert is set when the query itself is sensitive: no grades are suggested for it.
+	QueryExpert     bool
+	QueryExpertTerm string
 }
 
 // judgmentRow is a search result with its current grade. Grade is -1 if it is unjudged.
@@ -68,14 +81,20 @@ type judgmentRow struct {
 	Snippet    template.HTML
 	Grade      int
 	Buttons    []gradeButton
+	// Suggested grade from the assistant, -1 if there is none. It is not a judgment.
+	SuggestedGrade  int
+	SuggestedReason string
+	// ExpertOnly marks a result whose text is sensitive: a person must grade it, with no suggestion.
+	ExpertOnly bool
 }
 
 // gradeButton is a grade button. Active means it is the current grade.
 type gradeButton struct {
-	Value  string
-	Label  string
-	Class  string
-	Active bool
+	Value     string
+	Label     string
+	Class     string
+	Active    bool
+	Suggested bool // the assistant suggests this grade; it is marked, but nothing is saved until clicked
 }
 
 // reportPage is the data of the report.
@@ -110,6 +129,8 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 	default:
 		data.Enabled = true
 		data.CanSuggest = h.SuggestQueries != nil
+		data.CanSuggestGrades = h.Grades != nil
+		data.QueryExpert, data.QueryExpertTerm = assistant.Sensitive(data.Query)
 		if h.Candidates != nil {
 			cands, err := h.Candidates.List(c.Request.Context())
 			if err != nil {
@@ -203,6 +224,12 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 	if err != nil {
 		return nil, err
 	}
+	var sugeridas map[string]assistant.Suggestion
+	if h.Grades != nil {
+		if sugeridas, err = h.Grades.Suggestions(ctx, q); err != nil {
+			return nil, err
+		}
+	}
 	vistos := map[string]bool{}
 	var hits []search.Hit
 	for _, page := range []search.Page{lexico, hibrido} {
@@ -222,17 +249,32 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 		if g, ok := notas[hit.ChunkID]; ok {
 			grade = g
 		}
-		rows = append(rows, judgmentRow{
+		row := judgmentRow{
 			Query: q, ChunkID: hit.ChunkID, DocumentID: hit.DocumentID, URL: hit.URL,
 			Title: hit.Title, Heading: hit.Heading, Snippet: highlight(hit.Snippet),
-			Grade: grade, Buttons: buttons(grade),
-		})
+			Grade: grade, SuggestedGrade: -1,
+		}
+		if sug, ok := sugeridas[hit.ChunkID]; ok && grade < 0 {
+			row.SuggestedGrade, row.SuggestedReason = sug.Grade, sug.Reason
+		}
+		if grade < 0 {
+			if sensitive, _ := assistant.Sensitive(hit.Title + " " + hit.Snippet); sensitive {
+				row.ExpertOnly = true
+			}
+		}
+		row.Buttons = buttonsWith(grade, row.SuggestedGrade)
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
 
 // buttons marks the button of the current grade. grade -1 means unjudged.
 func buttons(grade int) []gradeButton {
+	return buttonsWith(grade, -1)
+}
+
+// buttonsWith also marks the grade the assistant suggests, when there is one and nobody has graded yet.
+func buttonsWith(grade, suggested int) []gradeButton {
 	options := []struct{ value, label string }{
 		{"0", "Not relevant"}, {"1", "Relevant"}, {"2", "Highly relevant"}, {"clear", "Unjudged"},
 	}
@@ -243,7 +285,8 @@ func buttons(grade int) []gradeButton {
 		if active {
 			class = buttonActive
 		}
-		out = append(out, gradeButton{Value: o.value, Label: o.label, Class: buttonClass + " " + class, Active: active})
+		isSuggested := grade < 0 && suggested >= 0 && o.value == strconv.Itoa(suggested)
+		out = append(out, gradeButton{Value: o.value, Label: o.label, Class: buttonClass + " " + class, Active: active, Suggested: isSuggested})
 	}
 	return out
 }
@@ -315,6 +358,31 @@ func (h *RelevanceHandler) Suggest(c *gin.Context) {
 	if _, err := h.SuggestQueries(ctx); err != nil {
 		logger.Default.With("error", err.Error()).Error("could not generate suggested queries")
 		msg := html.EscapeString("Could not generate suggestions: " + err.Error())
+		c.Data(http.StatusOK, "text/html; charset=utf-8",
+			[]byte(`<p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">`+msg+`</p>`))
+		return
+	}
+	c.Header("HX-Refresh", "true")
+	c.Status(http.StatusOK)
+}
+
+// SuggestGrades asks the assistant for grades on the results of a query. Its suggestions appear marked on
+// the page; nothing is counted until a person grades the result. The reply refreshes the page.
+func (h *RelevanceHandler) SuggestGrades(c *gin.Context) {
+	if h.Grades == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	query := strings.TrimSpace(c.PostForm("query"))
+	if query == "" || len(query) > maxQueryLength {
+		c.String(http.StatusBadRequest, "Invalid query.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
+	defer cancel()
+	if _, err := h.Grades.SuggestGrades(ctx, query); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not suggest grades")
+		msg := html.EscapeString("Could not suggest grades: " + err.Error())
 		c.Data(http.StatusOK, "text/html; charset=utf-8",
 			[]byte(`<p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">`+msg+`</p>`))
 		return

@@ -33,6 +33,16 @@
         {{if .Query}}
         <section class="mt-8" aria-labelledby="results-title">
           <h2 id="results-title" class="text-sm font-medium text-slate-700">Results for “{{.Query}}”</h2>
+          {{if .QueryExpert}}
+          <p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">This query concerns sensitive content (“{{.QueryExpertTerm}}”). The assistant does not suggest grades for it: a person must grade each result.</p>
+          {{else if .CanSuggestGrades}}
+          <form hx-post="/admin/relevance/grades" hx-target="#grades-status" hx-swap="innerHTML" class="mt-2 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="query" value="{{.Query}}">
+            <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-violet-700 ring-1 ring-violet-300 hover:bg-violet-50">Suggest grades</button>
+            <span class="text-xs text-slate-500">Suggestions are marked AI and count only when a person grades the result. This can take a few minutes.</span>
+          </form>
+          <div id="grades-status" class="mt-2 text-sm" role="status"></div>
+          {{end}}
           {{if .Rows}}
           <ol class="mt-3 space-y-3">
             {{range .Rows}}{{template "relevance_row" .}}{{end}}

@@ -92,6 +92,18 @@ func main() {
 		crawlAdmin = c
 	}
 
+	var grades handlers.GradeSuggester // nil: the assistant is not configured
+	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
+		a := cfg.Assistant
+		grades = &assistant.GradeService{
+			Model:     assistant.NewOpenAI(a.URL, a.APIKey, a.Model),
+			ModelName: a.Model,
+			Search:    storageClient,
+			Judged:    store.NewJudgments(pool),
+			Store:     store.NewSuggestions(pool),
+		}
+	}
+
 	var suggest func(context.Context) (assistant.Result, error) // nil: the assistant is not configured
 	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
 		a := cfg.Assistant
@@ -118,6 +130,7 @@ func main() {
 		Judgments:    judgments,
 		Candidates:   candidates,
 		Suggest:      suggest,
+		Grades:       grades,
 		Fetcher:      crawler.NewFetcher(cfg.Crawl.UserAgent),
 		UserAgent:    cfg.Crawl.UserAgent,
 		DocIndex:     docIndex,

@@ -8,6 +8,11 @@
     </div>
   </div>
   <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
+  {{if .ExpertOnly}}
+  <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
+  {{else if ge .SuggestedGrade 0}}
+  <p class="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests grade {{.SuggestedGrade}}</strong>: {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until a person picks a grade. The button marked AI accepts it.</p>
+  {{end}}
   {{template "relevance_judge" .}}
 </li>
 {{end}}
@@ -21,7 +26,7 @@
   <input type="hidden" name="url" value="{{.URL}}">
   <span class="mr-1 text-xs text-slate-500">Relevance:</span>
   {{range .Buttons}}
-  <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}</button>
+  <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}{{if .Suggested}} · AI{{end}}</button>
   {{end}}
 </form>
 {{end}}
