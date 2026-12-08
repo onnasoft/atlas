@@ -11,19 +11,18 @@
     <main class="flex-1 p-6 lg:p-8">
       <div class="max-w-3xl">
         <p class="text-sm font-medium text-sky-600">Overview</p>
-        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Bienvenido, {{.Username}}</h1>
-        <p class="mt-2 text-slate-600">Atlas está inicializado. Esta es la base del panel de administración.</p>
+        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Welcome, {{.Username}}</h1>
+        <p class="mt-2 text-slate-600">Atlas is running. This is the admin panel.</p>
 
-        <div class="mt-8 rounded-xl border border-amber-300 bg-amber-50 p-6">
+        <div class="mt-8 rounded-xl border border-sky-300 bg-sky-50 p-6">
           <div class="flex items-start gap-3">
-            <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-200 text-amber-800" aria-hidden="true">
+            <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-200 text-sky-800" aria-hidden="true">
               <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path d="M10 3a7 7 0 100 14 7 7 0 000-14zm0 3.5a.75.75 0 01.75.75v3a.75.75 0 01-1.5 0v-3A.75.75 0 0110 6.5zm0 6.75a1 1 0 110 2 1 1 0 010-2z"/></svg>
             </span>
             <div>
-              <h2 class="font-semibold text-amber-900">Etapa inicial de desarrollo</h2>
-              <p class="mt-1 text-sm text-amber-800">
-                Los módulos de crawling, indexación y búsqueda todavía no están implementados.
-                Las secciones de la barra lateral se activarán a medida que cada módulo exista.
+              <h2 class="font-semibold text-sky-900">Early development</h2>
+              <p class="mt-1 text-sm text-sky-800">
+                Crawling, search and relevance evaluation are in place. Sidebar sections marked "Soon" are not built yet.
               </p>
             </div>
           </div>
@@ -31,16 +30,16 @@
 
         <div class="mt-6 grid gap-4 sm:grid-cols-2">
           <div class="rounded-xl border border-slate-200 bg-white p-5">
-            <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Autenticación</p>
+            <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Authentication</p>
             <p class="mt-2 flex items-center gap-2 font-medium text-slate-900">
-              <span class="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true"></span> Activa
+              <span class="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true"></span> Active
             </p>
-            <p class="mt-1 text-sm text-slate-500">Sesión del lado del servidor, protegida con CSRF.</p>
+            <p class="mt-1 text-sm text-slate-500">Server-side session, protected with CSRF.</p>
           </div>
           <div class="rounded-xl border border-slate-200 bg-white p-5">
-            <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Módulos</p>
-            <p class="mt-2 font-medium text-slate-900">Ninguno activo todavía</p>
-            <p class="mt-1 text-sm text-slate-500">Crawlers, documentos, indexación y búsqueda están pendientes.</p>
+            <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Modules</p>
+            <p class="mt-2 font-medium text-slate-900">Search and relevance enabled</p>
+            <p class="mt-1 text-sm text-slate-500">Crawler, search and relevance availability depend on the configuration in atlas.yaml.</p>
           </div>
         </div>
       </div>

@@ -168,7 +168,7 @@ func TestSuccessfulLoginGrantsDashboard(t *testing.T) {
 	if admin.Code != http.StatusOK {
 		t.Fatalf("GET /admin autenticado: status %d, quería 200", admin.Code)
 	}
-	if !strings.Contains(admin.Body.String(), "Bienvenido, "+testUser) {
+	if !strings.Contains(admin.Body.String(), "Welcome, "+testUser) {
 		t.Error("el dashboard debe mostrar el usuario autenticado")
 	}
 }
@@ -199,7 +199,7 @@ func TestInvalidCredentialsAreIndistinguishable(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s: status %d, quería 401", name, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "Usuario o contraseña incorrectos.") {
+		if !strings.Contains(rec.Body.String(), "Incorrect username or password.") {
 			t.Errorf("%s: falta el mensaje de error", name)
 		}
 		if rec.Header().Get("HX-Redirect") != "" {

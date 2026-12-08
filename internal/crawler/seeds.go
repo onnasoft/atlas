@@ -16,11 +16,11 @@ const seedBucket = "ATLAS_CRAWL_SEEDS"
 
 var (
 	// ErrInvalidSeed indica que la URL no es http(s) o no tiene host.
-	ErrInvalidSeed = errors.New("URL no válida: usa una URL http o https con host")
+	ErrInvalidSeed = errors.New("Invalid URL: use an http or https URL with a host")
 	// ErrSeedExists indica que el host ya tiene una semilla.
-	ErrSeedExists = errors.New("el host ya está en el alcance del rastreo")
+	ErrSeedExists = errors.New("the host is already in the crawl scope")
 	// ErrSeedNotFound indica que el host no tiene semilla.
-	ErrSeedNotFound = errors.New("el host no está en el alcance del rastreo")
+	ErrSeedNotFound = errors.New("the host is not in the crawl scope")
 )
 
 // Seed es un host del alcance del rastreo y la URL por la que empezó.

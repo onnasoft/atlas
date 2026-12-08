@@ -20,7 +20,7 @@ type Searcher interface {
 }
 
 const (
-	msgSearchDisabled = "La búsqueda no está disponible: configura storage y embeddings en atlas.yaml."
+	msgSearchDisabled = "Search is not available: configure storage in atlas.yaml."
 	maxQueryLength    = 500
 	maxURLPrefix      = 2048
 	maxOffset         = 10_000
@@ -43,27 +43,27 @@ func (h *SearchHandler) Lexical(c *gin.Context) {
 	}
 	q := strings.TrimSpace(c.Query("q"))
 	if q == "" || len(q) > maxQueryLength {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "q es obligatorio y admite como máximo 500 caracteres."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "q is required and must be at most 500 characters."})
 		return
 	}
 	limit, ok := intParam(c, "limit", 10, 1, 50)
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "limit debe ser un entero entre 1 y 50."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be an integer between 1 and 50."})
 		return
 	}
 	offset, ok := intParam(c, "offset", 0, 0, maxOffset)
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "offset debe ser un entero entre 0 y 10000."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "offset must be an integer between 0 and 10000."})
 		return
 	}
 	source := c.Query("source")
 	if source != "" && source != "html" && source != "markdown" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": `source debe ser "html" o "markdown".`})
+		c.JSON(http.StatusBadRequest, gin.H{"error": `source must be "html" or "markdown".`})
 		return
 	}
 	prefix := c.Query("url_prefix")
 	if prefix != "" && (len(prefix) > maxURLPrefix || !(strings.HasPrefix(prefix, "http://") || strings.HasPrefix(prefix, "https://"))) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "url_prefix debe ser una URL http o https."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "url_prefix must be an http or https URL."})
 		return
 	}
 
@@ -77,7 +77,7 @@ func (h *SearchHandler) Lexical(c *gin.Context) {
 			return
 		}
 		logger.Default.With("error", err.Error()).Error("falló la búsqueda en el almacenamiento")
-		c.JSON(http.StatusBadGateway, gin.H{"error": "El almacenamiento no respondió a la búsqueda."})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Storage did not respond to the search."})
 		return
 	}
 	if page.Hits == nil {

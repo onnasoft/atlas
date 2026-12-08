@@ -18,7 +18,7 @@ type CrawlAdmin interface {
 	ListSeeds(ctx context.Context) ([]crawler.Seed, error)
 }
 
-const msgCrawlDisabled = "El rastreador está desactivado. Activa crawler.enabled en atlas.yaml."
+const msgCrawlDisabled = "The crawler is disabled. Set crawler.enabled in atlas.yaml."
 
 // CrawlHandler atiende la administración de las semillas del rastreador.
 type CrawlHandler struct {
@@ -38,7 +38,7 @@ func (h *CrawlHandler) ListSeeds(c *gin.Context) {
 	seeds, err := h.Crawler.ListSeeds(c.Request.Context())
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("no se pudieron leer las semillas")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "No se pudieron leer las semillas."})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read the seeds."})
 		return
 	}
 	if seeds == nil {
@@ -55,7 +55,7 @@ func (h *CrawlHandler) AddSeed(c *gin.Context) {
 	}
 	var req addSeedRequest
 	if err := c.ShouldBind(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Envía un cuerpo con el campo url."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Send a body with the url field."})
 		return
 	}
 
@@ -67,7 +67,7 @@ func (h *CrawlHandler) AddSeed(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case err != nil:
 		logger.Default.With("url", req.URL).With("error", err.Error()).Error("no se pudo añadir la semilla")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "La semilla se guardó, pero no se pudo encolar. Se encolará al reiniciar Atlas."})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "The seed was saved but could not be queued. It will be queued when Atlas restarts."})
 	default:
 		c.JSON(http.StatusCreated, seed)
 	}
@@ -85,7 +85,7 @@ func (h *CrawlHandler) RemoveSeed(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case err != nil:
 		logger.Default.With("host", c.Param("host")).With("error", err.Error()).Error("no se pudo quitar la semilla")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "No se pudo quitar la semilla."})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not remove the seed."})
 	default:
 		c.Status(http.StatusNoContent)
 	}

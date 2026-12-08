@@ -75,7 +75,7 @@ func CSRFProtect(svc *auth.Service) gin.HandlerFunc {
 			sent = c.PostForm(csrfFormField)
 		}
 		if sent == "" || subtle.ConstantTimeCompare([]byte(sent), []byte(sess.CSRFToken)) != 1 {
-			c.String(http.StatusForbidden, "Token de seguridad inválido. Recarga la página e inténtalo de nuevo.")
+			c.String(http.StatusForbidden, "Invalid security token. Reload the page and try again.")
 			c.Abort()
 			return
 		}
@@ -121,7 +121,7 @@ func SecurityHeaders() gin.HandlerFunc {
 func RequireAPIAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, sess, ok := CurrentSession(c); !ok || !sess.Authenticated {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Inicia sesión para usar la búsqueda."})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Sign in to use search."})
 			return
 		}
 		c.Next()

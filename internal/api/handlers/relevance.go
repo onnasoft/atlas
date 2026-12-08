@@ -16,15 +16,15 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// relevanciaK es la profundidad con la que se evalúan las consultas: nDCG@10, MRR y recall@10.
-const relevanciaK = 10
+// relevanceK is the depth used to evaluate queries: nDCG@10, MRR and recall@10.
+const relevanceK = 10
 
 const (
-	msgRelevanciaSinBusqueda = "La búsqueda no está disponible: configura storage.url y storage.token en atlas.yaml."
-	msgRelevanciaSinBD       = "Los juicios se guardan en PostgreSQL: define database.url en atlas.yaml."
+	msgRelevanceNoSearch = "Search is not available: set storage.url and storage.token in atlas.yaml."
+	msgRelevanceNoDB     = "Judgments are stored in PostgreSQL: set database.url in atlas.yaml."
 )
 
-// RelevanceHandler atiende la pantalla de juicios de relevancia y su informe.
+// RelevanceHandler serves the relevance judging page and its report.
 type RelevanceHandler struct {
 	Searcher relevance.Searcher // nil si el almacenamiento no está configurado
 	Store    relevance.Store    // nil si no hay base de datos
@@ -79,24 +79,24 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := relevancePage{
 		pageData: pageData{
-			Title: "Relevancia", CSRFToken: sess.CSRFToken, Username: sess.Username,
-			Initial: initial(sess.Username), Active: "relevancia",
+			Title: "Relevance", CSRFToken: sess.CSRFToken, Username: sess.Username,
+			Initial: initial(sess.Username), Active: "relevance",
 		},
 		Query: strings.TrimSpace(c.Query("q")),
 	}
 
 	switch {
 	case h.Searcher == nil:
-		data.Notice = msgRelevanciaSinBusqueda
+		data.Notice = msgRelevanceNoSearch
 	case h.Store == nil:
-		data.Notice = msgRelevanciaSinBD
+		data.Notice = msgRelevanceNoDB
 	default:
 		data.Enabled = true
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
 			rows, err := h.resultados(c.Request.Context(), data.Query)
 			if err != nil {
-				logger.Default.With("error", err.Error()).Error("falló la búsqueda para juzgar")
-				data.Notice = "El almacenamiento no respondió a la búsqueda."
+				logger.Default.With("error", err.Error()).Error("search for judging failed")
+				data.Notice = "Storage did not respond to the search."
 			}
 			data.Rows = rows
 		}
@@ -107,7 +107,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 // Judge guarda la nota de un resultado. Responde solo con el formulario de esa fila, que sustituye al anterior.
 func (h *RelevanceHandler) Judge(c *gin.Context) {
 	if h.Store == nil {
-		c.String(http.StatusServiceUnavailable, msgRelevanciaSinBD)
+		c.String(http.StatusServiceUnavailable, msgRelevanceNoDB)
 		return
 	}
 	j := relevance.Judgment{
@@ -118,7 +118,7 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 	}
 	if j.Query == "" || len(j.Query) > maxQueryLength || j.ChunkID == "" || len(j.ChunkID) > 128 ||
 		len(j.DocumentID) > 128 || len(j.URL) > maxURLPrefix {
-		c.String(http.StatusBadRequest, "Datos del juicio no válidos.")
+		c.String(http.StatusBadRequest, "Invalid judgment data.")
 		return
 	}
 
@@ -133,12 +133,12 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 	case "clear":
 		err = h.Store.Clear(c.Request.Context(), j.Query, j.ChunkID)
 	default:
-		c.String(http.StatusBadRequest, "La nota debe ser 0, 1, 2 o clear.")
+		c.String(http.StatusBadRequest, "The grade must be 0, 1, 2 or clear.")
 		return
 	}
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo guardar el juicio de relevancia")
-		c.String(http.StatusInternalServerError, "No se pudo guardar el juicio.")
+		logger.Default.With("error", err.Error()).Error("could not save relevance judgment")
+		c.String(http.StatusInternalServerError, "Could not save the judgment.")
 		return
 	}
 
@@ -150,13 +150,13 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 // Report calcula el informe sobre todas las consultas juzgadas.
 func (h *RelevanceHandler) Report(c *gin.Context) {
 	if h.Searcher == nil || h.Store == nil {
-		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: msgRelevanciaSinBusqueda})
+		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: msgRelevanceNoSearch})
 		return
 	}
-	resultados, resumen, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanciaK)
+	resultados, resumen, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo calcular el informe de relevancia")
-		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: "No se pudo calcular el informe. Revisa que el almacenamiento responda."})
+		logger.Default.With("error", err.Error()).Error("could not compute the relevance report")
+		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: "Could not compute the report. Check that storage is responding."})
 		return
 	}
 	renderPartialHTML(c, "relevance", "relevance_report", reportePage{Resumen: resumen, Consultas: resultados})
@@ -164,7 +164,7 @@ func (h *RelevanceHandler) Report(c *gin.Context) {
 
 // resultados ejecuta la búsqueda y une cada resultado con la nota que ya tiene.
 func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgmentRow, error) {
-	page, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanciaK})
+	page, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK})
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgment
 // botones marca el botón de la nota actual. grado -1 significa sin juzgar.
 func botones(grado int) []botonGrado {
 	opciones := []struct{ valor, etiqueta string }{
-		{"0", "No relevante"}, {"1", "Relevante"}, {"2", "Muy relevante"}, {"clear", "Sin juzgar"},
+		{"0", "Not relevant"}, {"1", "Relevant"}, {"2", "Highly relevant"}, {"clear", "Unjudged"},
 	}
 	out := make([]botonGrado, 0, len(opciones))
 	for _, o := range opciones {
@@ -216,7 +216,7 @@ func resaltar(s string) template.HTML {
 func renderHTML(c *gin.Context, status int, page string, data any) {
 	body, err := web.Render(page, data)
 	if err != nil {
-		logger.Default.With("page", page, "error", err.Error()).Error("error al renderizar la página")
+		logger.Default.With("page", page, "error", err.Error()).Error("error rendering the page")
 		c.String(http.StatusInternalServerError, msgServerError)
 		return
 	}
@@ -226,7 +226,7 @@ func renderHTML(c *gin.Context, status int, page string, data any) {
 func renderPartialHTML(c *gin.Context, page, name string, data any) {
 	body, err := web.RenderPartial(page, name, data)
 	if err != nil {
-		logger.Default.With("template", name, "error", err.Error()).Error("error al renderizar el fragmento")
+		logger.Default.With("template", name, "error", err.Error()).Error("error rendering the fragment")
 		c.String(http.StatusInternalServerError, msgServerError)
 		return
 	}

@@ -46,7 +46,7 @@ func main() {
 		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
 	}
 
-	// La base de datos guarda el estado del rastreador y los juicios de relevancia.
+	// La base de datos guarda el estado del rastreador y the relevance judgments.
 	var pool *pgxpool.Pool
 	var judgments relevance.Store
 	if cfg.DatabaseURL != "" {

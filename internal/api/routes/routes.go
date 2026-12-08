@@ -52,9 +52,9 @@ func Register(r *gin.Engine, d Deps) {
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
 
 	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments}
-	admin.GET("/relevancia", rel.Page)
-	admin.POST("/relevancia/juicio", rel.Judge)
-	admin.GET("/relevancia/informe", rel.Report)
+	admin.GET("/relevance", rel.Page)
+	admin.POST("/relevance/judgment", rel.Judge)
+	admin.GET("/relevance/report", rel.Report)
 
 	// La búsqueda devuelve contenido rastreado y requiere la misma sesión que el resto del panel.
 	search := &handlers.SearchHandler{Searcher: d.Search}

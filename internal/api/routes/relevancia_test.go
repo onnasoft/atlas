@@ -78,7 +78,7 @@ func (a *almacenRelevancia) Queries(_ context.Context) ([]string, error) {
 
 func TestRelevanciaRequiereSesion(t *testing.T) {
 	r := appConRastreador(t, routes.Deps{Search: buscadorRelevancia{}, Judgments: &almacenRelevancia{}})
-	rec := send(r, http.MethodGet, "/admin/relevancia?q=cache", nil, nil, nil)
+	rec := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, nil)
 	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "/login") {
 		t.Errorf("sin sesión: status %d, Location %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -88,7 +88,7 @@ func TestRelevanciaMuestraResultadosEscapados(t *testing.T) {
 	r := appConRastreador(t, routes.Deps{Search: buscadorRelevancia{}, Judgments: &almacenRelevancia{}})
 	cookie, _ := sesionAdmin(t, r)
 
-	rec := send(r, http.MethodGet, "/admin/relevancia?q=cach%C3%A9", nil, nil, cookie)
+	rec := send(r, http.MethodGet, "/admin/relevance?q=cach%C3%A9", nil, nil, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
@@ -107,7 +107,7 @@ func TestRelevanciaMuestraResultadosEscapados(t *testing.T) {
 			t.Errorf("falta el botón %s", valor)
 		}
 	}
-	if !strings.Contains(body, `hx-get="/admin/relevancia/informe"`) {
+	if !strings.Contains(body, `hx-get="/admin/relevance/report"`) {
 		t.Error("la página debe cargar el informe")
 	}
 }
@@ -115,7 +115,7 @@ func TestRelevanciaMuestraResultadosEscapados(t *testing.T) {
 func TestRelevanciaSinBaseDeDatosAvisa(t *testing.T) {
 	r := appConRastreador(t, routes.Deps{Search: buscadorRelevancia{}})
 	cookie, _ := sesionAdmin(t, r)
-	rec := send(r, http.MethodGet, "/admin/relevancia?q=x", nil, nil, cookie)
+	rec := send(r, http.MethodGet, "/admin/relevance?q=x", nil, nil, cookie)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "database.url") {
 		t.Errorf("sin base de datos debe avisar: status %d", rec.Code)
 	}
@@ -128,7 +128,7 @@ func TestRelevanciaGuardaYLimpiaJuicios(t *testing.T) {
 	headers := map[string]string{"X-CSRF-Token": csrf}
 
 	form := url.Values{"query": {"caché"}, "chunk_id": {"c1"}, "document_id": {"d1"}, "url": {"https://a.org/cache"}, "grade": {"2"}}
-	rec := send(r, http.MethodPost, "/admin/relevancia/juicio", form, headers, cookie)
+	rec := send(r, http.MethodPost, "/admin/relevance/judgment", form, headers, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("juicio: status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -140,7 +140,7 @@ func TestRelevanciaGuardaYLimpiaJuicios(t *testing.T) {
 	}
 
 	form.Set("grade", "clear")
-	rec = send(r, http.MethodPost, "/admin/relevancia/juicio", form, headers, cookie)
+	rec = send(r, http.MethodPost, "/admin/relevance/judgment", form, headers, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("limpiar: status %d", rec.Code)
 	}
@@ -149,12 +149,12 @@ func TestRelevanciaGuardaYLimpiaJuicios(t *testing.T) {
 	}
 
 	form.Set("grade", "7")
-	if rec := send(r, http.MethodPost, "/admin/relevancia/juicio", form, headers, cookie); rec.Code != http.StatusBadRequest {
+	if rec := send(r, http.MethodPost, "/admin/relevance/judgment", form, headers, cookie); rec.Code != http.StatusBadRequest {
 		t.Errorf("nota 7: status %d, quiero 400", rec.Code)
 	}
 	form.Set("grade", "1")
 	form.Set("query", "")
-	if rec := send(r, http.MethodPost, "/admin/relevancia/juicio", form, headers, cookie); rec.Code != http.StatusBadRequest {
+	if rec := send(r, http.MethodPost, "/admin/relevance/judgment", form, headers, cookie); rec.Code != http.StatusBadRequest {
 		t.Errorf("consulta vacía: status %d, quiero 400", rec.Code)
 	}
 }
@@ -164,7 +164,7 @@ func TestRelevanciaJuicioRequiereCSRF(t *testing.T) {
 	r := appConRastreador(t, routes.Deps{Search: buscadorRelevancia{}, Judgments: almacen})
 	cookie, _ := sesionAdmin(t, r)
 	form := url.Values{"query": {"x"}, "chunk_id": {"c1"}, "grade": {"1"}}
-	rec := send(r, http.MethodPost, "/admin/relevancia/juicio", form, nil, cookie)
+	rec := send(r, http.MethodPost, "/admin/relevance/judgment", form, nil, cookie)
 	if rec.Code == http.StatusOK {
 		t.Error("un juicio sin token CSRF no debe guardarse")
 	}
@@ -180,7 +180,7 @@ func TestRelevanciaInformeCalculaMetricas(t *testing.T) {
 	r := appConRastreador(t, routes.Deps{Search: buscadorRelevancia{}, Judgments: almacen})
 	cookie, _ := sesionAdmin(t, r)
 
-	rec := send(r, http.MethodGet, "/admin/relevancia/informe", nil, nil, cookie)
+	rec := send(r, http.MethodGet, "/admin/relevance/report", nil, nil, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("informe: status %d", rec.Code)
 	}
@@ -189,7 +189,7 @@ func TestRelevanciaInformeCalculaMetricas(t *testing.T) {
 	if !strings.Contains(body, ">1.000<") || !strings.Contains(body, ">0.500<") {
 		t.Errorf("informe sin las métricas esperadas: %s", body)
 	}
-	if !strings.Contains(body, "/admin/relevancia?q=cach%C3%A9") {
+	if !strings.Contains(body, "/admin/relevance?q=cach%C3%A9") {
 		t.Error("el informe debe enlazar cada consulta para abrirla")
 	}
 }

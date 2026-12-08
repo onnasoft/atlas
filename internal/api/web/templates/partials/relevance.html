@@ -6,7 +6,7 @@
       <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="break-all text-xs text-sky-700 hover:underline">{{.URL}}</a>
       {{if .Heading}}<p class="mt-1 text-xs text-slate-500">{{.Heading}}</p>{{end}}
     </div>
-    <span class="shrink-0 text-xs tabular-nums text-slate-400" title="Puntaje de la búsqueda">{{printf "%.2f" .Score}}</span>
+    <span class="shrink-0 text-xs tabular-nums text-slate-400" title="Search score">{{printf "%.2f" .Score}}</span>
   </div>
   <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
   {{template "relevance_judge" .}}
@@ -14,13 +14,13 @@
 {{end}}
 
 {{define "relevance_judge"}}
-<form id="juez-{{.ChunkID}}" hx-post="/admin/relevancia/juicio" hx-target="this" hx-swap="outerHTML"
+<form id="juez-{{.ChunkID}}" hx-post="/admin/relevance/judgment" hx-target="this" hx-swap="outerHTML"
       class="mt-3 flex flex-wrap items-center gap-2">
   <input type="hidden" name="query" value="{{.Query}}">
   <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
   <input type="hidden" name="document_id" value="{{.DocumentID}}">
   <input type="hidden" name="url" value="{{.URL}}">
-  <span class="mr-1 text-xs text-slate-500">Relevancia:</span>
+  <span class="mr-1 text-xs text-slate-500">Relevance:</span>
   {{range .Botones}}
   <button type="submit" name="grade" value="{{.Valor}}" class="{{.Clase}}" aria-pressed="{{.Activo}}">{{.Etiqueta}}</button>
   {{end}}
@@ -33,7 +33,7 @@
   <p class="text-sm text-amber-800">{{.Notice}}</p>
   {{else if .Consultas}}
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Consultas evaluables</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{.Resumen.Queries}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Evaluable queries</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{.Resumen.Queries}}</dd></div>
     <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.NDCG}}</dd></div>
     <div><dt class="text-xs uppercase tracking-wide text-slate-500">MRR</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.MRR}}</dd></div>
     <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Recall}}</dd></div>
@@ -42,8 +42,8 @@
     <table class="min-w-full text-left text-sm">
       <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
         <tr>
-          <th scope="col" class="py-2 pr-4 font-medium">Consulta</th>
-          <th scope="col" class="py-2 pr-4 font-medium">Juzgados</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Query</th>
+          <th scope="col" class="py-2 pr-4 font-medium">Judged</th>
           <th scope="col" class="py-2 pr-4 font-medium">nDCG@10</th>
           <th scope="col" class="py-2 pr-4 font-medium">MRR</th>
           <th scope="col" class="py-2 font-medium">Recall@10</th>
@@ -52,14 +52,14 @@
       <tbody class="divide-y divide-slate-100">
         {{range .Consultas}}
         <tr>
-          <td class="py-2 pr-4"><a href="/admin/relevancia?q={{.Query | urlquery}}" class="text-sky-700 hover:underline">{{.Query}}</a></td>
+          <td class="py-2 pr-4"><a href="/admin/relevance?q={{.Query | urlquery}}" class="text-sky-700 hover:underline">{{.Query}}</a></td>
           <td class="py-2 pr-4 tabular-nums">{{.Judged}}</td>
           {{if .Evaluable}}
           <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Score.NDCG}}</td>
           <td class="py-2 pr-4 tabular-nums">{{printf "%.3f" .Score.MRR}}</td>
           <td class="py-2 tabular-nums">{{printf "%.3f" .Score.Recall}}</td>
           {{else}}
-          <td colspan="3" class="py-2 text-slate-500">Sin relevantes juzgados: no se puede medir.</td>
+          <td colspan="3" class="py-2 text-slate-500">No judged relevant results: cannot be measured.</td>
           {{end}}
         </tr>
         {{end}}
@@ -67,7 +67,7 @@
     </table>
   </div>
   {{else}}
-  <p class="text-sm text-slate-500">Aún no hay consultas juzgadas. Marca resultados de una búsqueda para empezar.</p>
+  <p class="text-sm text-slate-500">No judged queries yet. Search and mark some results to start.</p>
   {{end}}
 </div>
 {{end}}

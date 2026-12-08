@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	msgInvalidCredentials = "Usuario o contraseña incorrectos."
-	msgMissingFields      = "Escribe tu usuario y tu contraseña."
-	msgServerError        = "No se pudo iniciar sesión. Inténtalo de nuevo más tarde."
+	msgInvalidCredentials = "Incorrect username or password."
+	msgMissingFields      = "Enter your username and password."
+	msgServerError        = "Could not sign in. Try again later."
 )
 
 // AuthHandler atiende el login, el logout y el panel de administración.
@@ -57,7 +57,7 @@ func (h *AuthHandler) LoginPage(c *gin.Context) {
 	}
 
 	renderPage(c, http.StatusOK, "login", pageData{
-		Title:     "Iniciar sesión",
+		Title:     "Sign in",
 		CSRFToken: sess.CSRFToken,
 	})
 }
@@ -129,7 +129,7 @@ func (h *AuthHandler) loginError(c *gin.Context, status int, msg, csrfToken stri
 		return
 	}
 	renderPage(c, status, "login", pageData{
-		Title:     "Iniciar sesión",
+		Title:     "Sign in",
 		CSRFToken: csrfToken,
 		Error:     msg,
 	})
