@@ -1,6 +1,6 @@
-// Contrato entre el núcleo Go y el worker. Petición/respuesta de NATS, en JSON.
+// Contract between the Go core and the worker. NATS request/reply, in JSON.
 //
-//   petición:  {"url": "https://ejemplo.org/pagina"}
+//   request:   {"url": "https://example.org/page"}
 //   respuesta: {"ok": true,  "url": "...", "status": 200, "html": "...", "truncated": false}
 //              {"ok": false, "code": "blocked", "error": "..."}
 import type { Rendered, FailureCode } from "./render.ts";

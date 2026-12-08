@@ -15,7 +15,7 @@ import (
 	"github.com/onnasoft/atlas/internal/storage"
 )
 
-// Searcher es lo que la API de búsqueda necesita del almacenamiento. *storage.Client lo cumple.
+// Searcher is what the search API needs from storage. *storage.Client fulfills it.
 type Searcher interface {
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 	HybridSearch(ctx context.Context, q search.Query) (search.Page, error)
@@ -28,16 +28,16 @@ const (
 	maxOffset         = 10_000
 )
 
-// SearchHandler atiende la búsqueda de texto sobre el contenido indexado.
+// SearchHandler serves text search over the indexed content.
 type SearchHandler struct {
-	Searcher Searcher // nil si el almacenamiento no está configurado
+	Searcher Searcher // nil if storage is not configured
 }
 
-// Lexical busca en el texto de los documentos.
+// Lexical searches the text of the documents.
 //
 //	GET /api/v1/search?q=...&limit=10&offset=0&source=html&url_prefix=https://docs.example.com/&language=es
 //
-// Las frases van entre comillas: q="caché del navegador".
+// Phrases go in quotes: q="browser cache".
 func (h *SearchHandler) Lexical(c *gin.Context) {
 	if h.Searcher == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": msgSearchDisabled})
@@ -87,7 +87,7 @@ func (h *SearchHandler) Lexical(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": apiErr.Message})
 			return
 		}
-		logger.Default.With("error", err.Error()).Error("falló la búsqueda en el almacenamiento")
+		logger.Default.With("error", err.Error()).Error("search in storage failed")
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Storage did not respond to the search."})
 		return
 	}
@@ -103,7 +103,7 @@ func (h *SearchHandler) Lexical(c *gin.Context) {
 	})
 }
 
-// intParam lee un parámetro entero con valor por defecto. ok es false si el valor no es válido.
+// intParam reads an integer parameter with a default value. ok is false if the value is not valid.
 func intParam(c *gin.Context, name string, def, min, max int) (int, bool) {
 	raw := c.Query(name)
 	if raw == "" {

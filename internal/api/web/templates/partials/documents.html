@@ -7,7 +7,7 @@
 <p class="mb-3 text-xs text-slate-500">
   {{.Total}} document{{if ne .Total 1}}s{{end}}{{if .Query}} matching “{{.Query}}”{{end}}{{if .Language}} in {{.Language}}{{end}}
   · {{.Originals}} stored · {{.Duplicates}} duplicate{{if ne .Duplicates 1}}s{{end}} not stored
-  · <a href="{{.ToggleURL}}" hx-get="{{.ToggleURL}}" hx-target="#documentos" class="text-sky-700 hover:underline">{{if .ShowDuplicates}}hide duplicates{{else}}show duplicates{{end}}</a>
+  · <a href="{{.ToggleURL}}" hx-get="{{.ToggleURL}}" hx-target="#documents" class="text-sky-700 hover:underline">{{if .ShowDuplicates}}hide duplicates{{else}}show duplicates{{end}}</a>
 </p>
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
   <table class="min-w-full text-left text-sm">
@@ -36,9 +36,9 @@
   </table>
 </div>
 <nav class="mt-3 flex items-center justify-between text-sm" aria-label="Pages">
-  {{if .PrevURL}}<a href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#documentos" class="text-sky-700 hover:underline">← Previous</a>{{else}}<span></span>{{end}}
+  {{if .PrevURL}}<a href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#documents" class="text-sky-700 hover:underline">← Previous</a>{{else}}<span></span>{{end}}
   <span class="text-slate-500">Page {{.Page}} of {{.Pages}}</span>
-  {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#documentos" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
+  {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#documents" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
 </nav>
 {{else}}
 <p class="text-sm text-slate-500">{{if or .Query .Language}}No documents match{{if .Query}} “{{.Query}}”{{end}}{{if .Language}} in {{.Language}}{{end}}.{{else}}No documents yet. They appear here after Atlas indexes a site.{{end}}</p>

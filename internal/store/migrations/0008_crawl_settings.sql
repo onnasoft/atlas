@@ -1,4 +1,4 @@
--- Ajustes del rastreador que el administrador cambia en caliente (p. ej. el intervalo de revisita).
+-- Crawler settings the administrator changes at runtime (e.g. the revisit interval).
 CREATE TABLE crawl_settings (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,

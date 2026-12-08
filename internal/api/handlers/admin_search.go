@@ -22,13 +22,13 @@ const (
 	msgAdminSearchError = "Storage did not respond to the search."
 )
 
-// AdminSearchHandler es la pantalla de búsqueda del admin: prueba la búsqueda sobre el contenido indexado.
+// AdminSearchHandler is the admin search screen: it tests search over the indexed content.
 type AdminSearchHandler struct {
-	Searcher  Searcher       // nil si el almacenamiento no está configurado
-	Languages LanguageLister // nil si no hay base de datos; sin ella el selector solo muestra "todos"
+	Searcher  Searcher       // nil if the storage is not configured
+	Languages LanguageLister // nil if there is no database; without it the selector only shows "all"
 }
 
-// LanguageLister lista los idiomas de los documentos indexados. *store.Documents lo cumple.
+// LanguageLister lists the languages of the indexed documents. *store.Documents fulfills it.
 type LanguageLister interface {
 	Languages(ctx context.Context) ([]string, error)
 }
@@ -68,7 +68,7 @@ type adminSearchResults struct {
 	NextURL  string
 }
 
-// Page muestra la pantalla de búsqueda. Los resultados se cargan con htmx en la misma página.
+// Page shows the search screen. The results load with htmx on the same page.
 func (h *AdminSearchHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := adminSearchPage{
@@ -86,14 +86,14 @@ func (h *AdminSearchHandler) Page(c *gin.Context) {
 	if h.Languages != nil {
 		langs, err := h.Languages.Languages(c.Request.Context())
 		if err != nil {
-			logger.Default.With("error", err.Error()).Error("no se pudieron leer los idiomas para la búsqueda")
+			logger.Default.With("error", err.Error()).Error("could not read the languages for the search")
 		}
 		data.Languages = langs
 	}
 	renderHTML(c, http.StatusOK, "search", data)
 }
 
-// Results devuelve los resultados de una consulta como fragmento de htmx.
+// Results returns the results of a query as an htmx fragment.
 func (h *AdminSearchHandler) Results(c *gin.Context) {
 	if h.Searcher == nil {
 		renderPartialHTML(c, "search", "search_results", adminSearchResults{Notice: msgSearchDisabled, Warn: true})
@@ -119,7 +119,7 @@ func (h *AdminSearchHandler) Results(c *gin.Context) {
 	ctx := c.Request.Context()
 	var out search.Page
 	if mode == adminSearchHybrid {
-		// El modo híbrido no pagina: devuelve los primeros resultados.
+		// Hybrid mode does not paginate: it returns the first results.
 		out, err = h.Searcher.HybridSearch(ctx, search.Query{Text: q, Limit: adminSearchPageSize, Language: lang})
 		page = 1
 	} else {
@@ -128,7 +128,7 @@ func (h *AdminSearchHandler) Results(c *gin.Context) {
 		})
 	}
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("falló la búsqueda del admin")
+		logger.Default.With("error", err.Error()).Error("admin search failed")
 		base.Notice, base.Warn, base.Searched = msgAdminSearchError, true, false
 		renderPartialHTML(c, "search", "search_results", base)
 		return
@@ -138,7 +138,7 @@ func (h *AdminSearchHandler) Results(c *gin.Context) {
 	for _, hit := range out.Hits {
 		rows = append(rows, adminSearchRow{
 			DocumentID: hit.DocumentID, URL: hit.URL, Title: hit.Title, Heading: hit.Heading,
-			Language: hit.Language, Snippet: resaltar(hit.Snippet), Score: hit.Score,
+			Language: hit.Language, Snippet: highlight(hit.Snippet), Score: hit.Score,
 		})
 	}
 	pages := (out.Total + adminSearchPageSize - 1) / adminSearchPageSize
@@ -152,7 +152,7 @@ func (h *AdminSearchHandler) Results(c *gin.Context) {
 	renderPartialHTML(c, "search", "search_results", base)
 }
 
-// adminSearchMode acepta "lexical" o "hybrid"; cualquier otro valor usa el léxico.
+// adminSearchMode accepts "lexical" or "hybrid"; any other value uses lexical.
 func adminSearchMode(raw string) string {
 	if raw == adminSearchHybrid {
 		return adminSearchHybrid

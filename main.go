@@ -27,7 +27,7 @@ import (
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Default.Error("configuración inválida: ", err)
+		logger.Default.Error("invalid configuration: ", err)
 		os.Exit(1)
 	}
 	if err := logger.Default.SetFormat(cfg.LogFormat); err != nil {
@@ -37,29 +37,29 @@ func main() {
 
 	authSvc, err := auth.NewService(cfg.Admin)
 	if err != nil {
-		logger.Default.Error("no se pudo iniciar la autenticación: ", err)
+		logger.Default.Error("could not start authentication: ", err)
 		os.Exit(1)
 	}
 	if !authSvc.Configured() {
-		logger.Default.Warning("no hay administrador configurado: define admin.username y admin.password_hash en atlas.yaml (el hash puede venir de ${ATLAS_ADMIN_PASSWORD_HASH}). El login estará deshabilitado.")
+		logger.Default.Warning("no administrator configured: define admin.username and admin.password_hash in atlas.yaml (the hash can come from ${ATLAS_ADMIN_PASSWORD_HASH}). Login will be disabled.")
 	}
 	if !cfg.CookieSecure {
-		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
+		logger.Default.Warning("session cookies are not Secure; set server.cookie_secure: true in atlas.yaml if you serve Atlas over HTTPS")
 	}
 
-	// La base de datos guarda el estado del rastreador y the relevance judgments.
+	// The database stores the crawler state and the relevance judgments.
 	var pool *pgxpool.Pool
 	var judgments relevance.Store
 	if cfg.DatabaseURL != "" {
 		pool, err = store.Open(context.Background(), cfg.DatabaseURL)
 		if err != nil {
-			logger.Default.Error("no se pudo abrir la base de datos: ", err)
+			logger.Default.Error("could not open the database: ", err)
 			os.Exit(1)
 		}
 		judgments = store.NewJudgments(pool)
 	}
 
-	// Destino de los documentos procesados: atlas-storage, si está configurado.
+	// Destination of the processed documents: atlas-storage, if it is configured.
 	var sink document.Sink
 	var searcher handlers.Searcher
 	var storageClient *storage.Client
@@ -70,20 +70,20 @@ func main() {
 		searcher = storageClient
 	}
 
-	var docIndex handlers.DocumentIndex // nil: sin base de datos
+	var docIndex handlers.DocumentIndex // nil: no database
 	if pool != nil {
 		docIndex = store.NewDocuments(pool)
 	}
-	var docReader handlers.DocumentReader // nil: sin almacenamiento
+	var docReader handlers.DocumentReader // nil: no storage
 	if storageClient != nil {
 		docReader = storageClient
 	}
 
-	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
+	var crawlAdmin handlers.CrawlAdmin // nil: the crawler is disabled
 	if cfg.CrawlEnabled {
 		c, err := startCrawler(cfg, pool, sink)
 		if err != nil {
-			logger.Default.Error("no se pudo iniciar el rastreador: ", err)
+			logger.Default.Error("could not start the crawler: ", err)
 			os.Exit(1)
 		}
 		crawlAdmin = c
@@ -104,14 +104,14 @@ func main() {
 		MCPToken:     cfg.MCPToken,
 	})
 
-	logger.Default.Info("servidor iniciado en " + cfg.Addr)
+	logger.Default.Info("server started on " + cfg.Addr)
 	if err := r.Run(cfg.Addr); err != nil {
-		logger.Default.Error("el servidor se detuvo: ", err)
+		logger.Default.Error("the server stopped: ", err)
 		os.Exit(1)
 	}
 }
 
-// startCrawler conecta con NATS y ejecuta el rastreador en segundo plano.
+// startCrawler connects to NATS and runs the crawler in the background.
 func startCrawler(cfg config.Config, pool *pgxpool.Pool, sink document.Sink) (*crawler.Crawler, error) {
 	ctx := context.Background()
 
@@ -135,20 +135,20 @@ func startCrawler(cfg config.Config, pool *pgxpool.Pool, sink document.Sink) (*c
 
 	go func() {
 		if err := c.Run(ctx); err != nil {
-			logger.Default.Error("el rastreador se detuvo: ", err)
+			logger.Default.Error("the crawler stopped: ", err)
 		}
 	}()
-	logger.Default.Info(fmt.Sprintf("rastreador iniciado con %d worker(s)", cfg.Crawl.Workers))
+	logger.Default.Info(fmt.Sprintf("crawler started with %d worker(s)", cfg.Crawl.Workers))
 	return c, nil
 }
 
-// checkStorage comprueba al arrancar que atlas-storage responde. No detiene Atlas si falla:
-// el almacenamiento se puede recuperar más tarde.
+// checkStorage checks at startup that atlas-storage responds. It does not stop Atlas if it fails:
+// the storage can recover later.
 func checkStorage(client *storage.Client, url string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := client.Health(ctx); err != nil {
-		logger.Default.Warning("atlas-storage no responde: ", err)
+		logger.Default.Warning("atlas-storage is not responding: ", err)
 		return
 	}
 	logger.Default.Info("atlas-storage conectado en " + url)

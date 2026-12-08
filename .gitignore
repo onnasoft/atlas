@@ -1,6 +1,6 @@
-# Binarios y artefactos de compilación locales (el CLI de Tailwind se descarga con `make css`)
+# Local binaries and build artifacts (the Tailwind CLI is downloaded with `make css`)
 bin/
 
-# Configuración local: .env contiene secretos; atlas.yaml es tu configuración personal
+# Local configuration: .env holds secrets; atlas.yaml is your personal configuration
 .env
 atlas.yaml

@@ -20,8 +20,8 @@
   <input type="hidden" name="document_id" value="{{.DocumentID}}">
   <input type="hidden" name="url" value="{{.URL}}">
   <span class="mr-1 text-xs text-slate-500">Relevance:</span>
-  {{range .Botones}}
-  <button type="submit" name="grade" value="{{.Valor}}" class="{{.Clase}}" aria-pressed="{{.Activo}}">{{.Etiqueta}}</button>
+  {{range .Buttons}}
+  <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}</button>
   {{end}}
 </form>
 {{end}}
@@ -30,13 +30,13 @@
 <div class="rounded-xl border border-slate-200 bg-white p-5">
   {{if .Notice}}
   <p class="text-sm text-amber-800">{{.Notice}}</p>
-  {{else if .Consultas}}
-  <p class="mb-4 text-xs text-slate-500">Promedios sobre las consultas evaluables ({{.Resumen.Lexical.Queries}} de {{len .Consultas}}). Los resultados sin juzgar cuentan como no relevantes.</p>
+  {{else if .Queries}}
+  <p class="mb-4 text-xs text-slate-500">Averages over the evaluable queries ({{.Summary.Lexical.Queries}} of {{len .Queries}}). Unjudged results count as not relevant.</p>
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · texto</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Lexical.NDCG}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · híbrido</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Hybrid.NDCG}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · texto</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Lexical.Recall}}</dd></div>
-    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · híbrido</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Resumen.Hybrid.Recall}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · text</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Lexical.NDCG}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · hybrid</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Hybrid.NDCG}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · text</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Lexical.Recall}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Recall@10 · hybrid</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Hybrid.Recall}}</dd></div>
   </dl>
   <div class="mt-5 overflow-x-auto">
     <table class="min-w-full text-left text-sm">
@@ -53,7 +53,7 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
-        {{range .Consultas}}
+        {{range .Queries}}
         <tr>
           <td class="py-2 pr-4"><a href="/admin/relevance?q={{.Query | urlquery}}" class="text-sky-700 hover:underline">{{.Query}}</a></td>
           <td class="py-2 pr-4 tabular-nums">{{.Judged}}</td>

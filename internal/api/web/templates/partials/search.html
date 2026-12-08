@@ -19,8 +19,8 @@
   {{end}}
 </ol>
 <nav class="mt-3 flex items-center justify-between text-sm" aria-label="Pages">
-  {{if .PrevURL}}<a href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#resultados" class="text-sky-700 hover:underline">← Previous</a>{{else}}<span></span>{{end}}
-  {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#resultados" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
+  {{if .PrevURL}}<a href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#results" class="text-sky-700 hover:underline">← Previous</a>{{else}}<span></span>{{end}}
+  {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#results" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
 </nav>
 {{else}}
 <p class="text-sm text-slate-500">No results for “{{.Query}}”{{if .Language}} in {{.Language}}{{end}}.</p>

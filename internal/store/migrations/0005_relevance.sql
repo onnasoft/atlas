@@ -1,5 +1,5 @@
--- Juicios de relevancia: para cada consulta, qué nota (0, 1 o 2) merece cada fragmento.
--- Un fragmento con grade 0 está juzgado como no relevante; uno sin fila no está juzgado.
+-- Relevance judgments: for each query, which grade (0, 1 or 2) each chunk deserves.
+-- A chunk with grade 0 is judged not relevant; one without a row is not judged.
 CREATE TABLE relevance_judgments (
     query       TEXT        NOT NULL,
     chunk_id    TEXT        NOT NULL,

@@ -8,30 +8,30 @@ import (
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
-// Settings son los ajustes que el administrador cambia en caliente. El intervalo de revisita puede ser
-// global (host "") o propio de un dominio; si un dominio no tiene uno, usa el global, y si no hay
-// ninguno, el de atlas.yaml.
+// Settings are the settings the administrator changes at runtime. The revisit interval can be global
+// (host "") or specific to a domain; if a domain has none, it uses the global one, and if there is none
+// either, the one from atlas.yaml.
 type Settings interface {
-	// RevisitInterval devuelve el intervalo guardado para host; cero si no hay ninguno.
+	// RevisitInterval returns the interval stored for host; zero if there is none.
 	RevisitInterval(ctx context.Context, host string) (time.Duration, error)
-	// SetRevisitInterval guarda el intervalo de host; con d = 0 el dominio vuelve al global.
+	// SetRevisitInterval stores the interval for host; with d = 0 the domain goes back to the global one.
 	SetRevisitInterval(ctx context.Context, host string, d time.Duration) error
-	// ListHostRevisits devuelve los intervalos propios de cada dominio.
+	// ListHostRevisits returns the specific interval of each domain.
 	ListHostRevisits(ctx context.Context) (map[string]time.Duration, error)
 }
 
-// ErrNoSettings indica que el rastreador no tiene dónde guardar los ajustes.
-var ErrNoSettings = errors.New("el rastreador no tiene almacén de ajustes")
+// ErrNoSettings reports that the crawler has nowhere to store the settings.
+var ErrNoSettings = errors.New("the crawler has no settings store")
 
-var errInvalidInterval = errors.New("el intervalo debe ser mayor que cero")
+var errInvalidInterval = errors.New("the interval must be greater than zero")
 
-// WithSettings conecta los ajustes que se pueden cambiar desde el panel.
+// WithSettings connects the settings that can be changed from the admin panel.
 func WithSettings(s Settings) Option {
 	return func(c *Crawler) { c.settings = s }
 }
 
-// revisitFor devuelve el intervalo de revisita vigente para host. Si los ajustes no se pueden leer, usa
-// el de la configuración: una página no deja de programarse por un fallo de la base de ajustes.
+// revisitFor returns the revisit interval in effect for host. If the settings cannot be read, it uses the
+// configured one: a page is not left unscheduled because the settings database failed.
 func (c *Crawler) revisitFor(ctx context.Context, host string) time.Duration {
 	if c.settings == nil {
 		return c.cfg.RevisitInterval
@@ -39,7 +39,7 @@ func (c *Crawler) revisitFor(ctx context.Context, host string) time.Duration {
 	if d, err := c.settings.RevisitInterval(ctx, host); err == nil && d > 0 {
 		return d
 	} else if err != nil {
-		logger.Default.Warning("no se pudo leer el intervalo de revisita: " + err.Error())
+		logger.Default.Warning("could not read the revisit interval: " + err.Error())
 	}
 	if host != "" {
 		if d, err := c.settings.RevisitInterval(ctx, ""); err == nil && d > 0 {
@@ -49,17 +49,17 @@ func (c *Crawler) revisitFor(ctx context.Context, host string) time.Duration {
 	return c.cfg.RevisitInterval
 }
 
-// RevisitInterval devuelve el intervalo global vigente.
+// RevisitInterval returns the global interval in effect.
 func (c *Crawler) RevisitInterval(ctx context.Context) time.Duration {
 	return c.revisitFor(ctx, "")
 }
 
-// SetRevisitInterval cambia el intervalo global. Con d = 0 no se hace nada: el global siempre existe.
+// SetRevisitInterval changes the global interval. With d = 0 nothing is done: the global one always exists.
 func (c *Crawler) SetRevisitInterval(ctx context.Context, d time.Duration) error {
 	return c.SetHostRevisit(ctx, "", d)
 }
 
-// SetHostRevisit cambia el intervalo de un dominio; d = 0 lo quita y el dominio usa el global.
+// SetHostRevisit changes the interval of a domain; d = 0 removes it and the domain uses the global one.
 func (c *Crawler) SetHostRevisit(ctx context.Context, host string, d time.Duration) error {
 	if c.settings == nil {
 		return ErrNoSettings
@@ -70,7 +70,7 @@ func (c *Crawler) SetHostRevisit(ctx context.Context, host string, d time.Durati
 	return c.settings.SetRevisitInterval(ctx, host, d)
 }
 
-// HostRevisits devuelve los intervalos propios de cada dominio.
+// HostRevisits returns the specific interval of each domain.
 func (c *Crawler) HostRevisits(ctx context.Context) (map[string]time.Duration, error) {
 	if c.settings == nil {
 		return map[string]time.Duration{}, nil
@@ -78,7 +78,7 @@ func (c *Crawler) HostRevisits(ctx context.Context) (map[string]time.Duration, e
 	return c.settings.ListHostRevisits(ctx)
 }
 
-// ReindexAll programa para ya la revisita de todas las páginas terminadas. Devuelve cuántas afectó.
+// ReindexAll schedules the revisit of all finished pages for now. It returns how many it affected.
 func (c *Crawler) ReindexAll(ctx context.Context) (int64, error) {
 	return c.state.ForceRevisit(ctx, time.Now())
 }

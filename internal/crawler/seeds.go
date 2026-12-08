@@ -11,26 +11,26 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// seedBucket es el bucket de NATS KV donde se guardan las semillas.
+// seedBucket is the NATS KV bucket where the seeds are stored.
 const seedBucket = "ATLAS_CRAWL_SEEDS"
 
 var (
-	// ErrInvalidSeed indica que la URL no es http(s) o no tiene host.
+	// ErrInvalidSeed reports that the URL is not http(s) or has no host.
 	ErrInvalidSeed = errors.New("Invalid URL: use an http or https URL with a host")
-	// ErrSeedExists indica que el host ya tiene una semilla.
+	// ErrSeedExists reports that the host already has a seed.
 	ErrSeedExists = errors.New("the host is already in the crawl scope")
-	// ErrSeedNotFound indica que el host no tiene semilla.
+	// ErrSeedNotFound reports that the host has no seed.
 	ErrSeedNotFound = errors.New("the host is not in the crawl scope")
 )
 
-// Seed es un host del alcance del rastreo y la URL por la que empezó.
+// Seed is a host in the crawl scope and the URL it started from.
 type Seed struct {
 	Host    string    `json:"host"`
 	URL     string    `json:"url"`
 	AddedAt time.Time `json:"added_at"`
 }
 
-// seedStore guarda las semillas en NATS KV para que sobrevivan a los reinicios.
+// seedStore stores the seeds in NATS KV so they survive restarts.
 type seedStore struct {
 	kv jetstream.KeyValue
 }
@@ -47,7 +47,7 @@ func newSeedStore(ctx context.Context, nc *nats.Conn) (*seedStore, error) {
 	return &seedStore{kv: kv}, nil
 }
 
-// key convierte el host en una clave válida de KV (solo letras y dígitos admitidos por NATS).
+// key turns the host into a valid KV key (only letters and digits are accepted by NATS).
 func (s *seedStore) key(host string) string {
 	return hex.EncodeToString([]byte(host))
 }

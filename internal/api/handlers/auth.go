@@ -21,24 +21,24 @@ const (
 	msgServerError        = "Could not sign in. Try again later."
 )
 
-// AuthHandler atiende el login, el logout y el panel de administración.
+// AuthHandler serves login, logout and the admin panel.
 type AuthHandler struct {
 	Auth         *auth.Service
 	CookieSecure bool
 }
 
-// pageData son los datos que reciben las plantillas de las páginas del panel.
+// pageData is the data the templates of the panel pages receive.
 type pageData struct {
 	Title     string
 	CSRFToken string
 	Username  string
 	Initial   string
 	Error     string
-	Active    string // sección activa de la barra lateral; vacío es Overview
+	Active    string // active section of the sidebar; empty means Overview
 }
 
-// LoginPage muestra el formulario de acceso. Crea una sesión anónima para el token CSRF del login,
-// de modo que el POST solo pueda venir de esta página.
+// LoginPage shows the login form. It creates an anonymous session for the login's CSRF token,
+// so that the POST can only come from this page.
 func (h *AuthHandler) LoginPage(c *gin.Context) {
 	current, sess, ok := currentSession(c)
 	if ok && sess.Authenticated {
@@ -48,7 +48,7 @@ func (h *AuthHandler) LoginPage(c *gin.Context) {
 
 	token, sess, created, err := h.Auth.Anonymous(current)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo crear la sesión del login")
+		logger.Default.With("error", err.Error()).Error("could not create the login session")
 		c.String(http.StatusInternalServerError, msgServerError)
 		return
 	}
@@ -62,8 +62,8 @@ func (h *AuthHandler) LoginPage(c *gin.Context) {
 	})
 }
 
-// Login valida las credenciales. Si son correctas, rota la sesión y redirige a /admin.
-// Los fallos responden 401 con el mismo mensaje, sin revelar si el usuario existe.
+// Login validates the credentials. If they are correct, it rotates the session and redirects to /admin.
+// Failures answer 401 with the same message, without revealing whether the user exists.
 func (h *AuthHandler) Login(c *gin.Context) {
 	oldToken, sess, ok := currentSession(c)
 	if !ok {
@@ -81,31 +81,31 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	newToken, _, err := h.Auth.Login(oldToken, identifier, password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
-			logger.Default.With("ip", c.ClientIP()).Warning("intento de login fallido")
+			logger.Default.With("ip", c.ClientIP()).Warning("failed login attempt")
 			h.loginError(c, http.StatusUnauthorized, msgInvalidCredentials, sess.CSRFToken)
 			return
 		}
-		logger.Default.With("error", err.Error()).Error("error al iniciar sesión")
+		logger.Default.With("error", err.Error()).Error("error signing in")
 		h.loginError(c, http.StatusInternalServerError, msgServerError, sess.CSRFToken)
 		return
 	}
 
 	auth.SetSessionCookie(c.Writer, newToken, h.CookieSecure)
-	logger.Default.With("ip", c.ClientIP()).Info("inicio de sesión")
+	logger.Default.With("ip", c.ClientIP()).Info("signed in")
 	middleware.Redirect(c, "/admin")
 }
 
-// Logout invalida la sesión en el servidor y borra la cookie.
+// Logout invalidates the session on the server and deletes the cookie.
 func (h *AuthHandler) Logout(c *gin.Context) {
 	if token, _, ok := currentSession(c); ok {
 		h.Auth.Logout(token)
-		logger.Default.Info("cierre de sesión")
+		logger.Default.Info("signed out")
 	}
 	auth.ClearSessionCookie(c.Writer, h.CookieSecure)
 	middleware.Redirect(c, "/login")
 }
 
-// Dashboard muestra el panel de administración. Requiere la sesión autenticada que valida RequireAuth.
+// Dashboard shows the admin panel. It requires the authenticated session that RequireAuth validates.
 func (h *AuthHandler) Dashboard(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	renderPage(c, http.StatusOK, "dashboard", pageData{
@@ -116,8 +116,8 @@ func (h *AuthHandler) Dashboard(c *gin.Context) {
 	})
 }
 
-// loginError responde con el mensaje de error. Con HTMX devuelve solo el fragmento; sin HTMX
-// (formulario normal sin JavaScript) devuelve la página completa.
+// loginError answers with the error message. With HTMX it returns only the fragment; without HTMX
+// (a normal form without JavaScript) it returns the full page.
 func (h *AuthHandler) loginError(c *gin.Context, status int, msg, csrfToken string) {
 	if c.GetHeader("HX-Request") == "true" {
 		body, err := web.RenderPartial("login", "alert", msg)
@@ -139,18 +139,18 @@ func currentSession(c *gin.Context) (string, *auth.Session, bool) {
 	return middleware.CurrentSession(c)
 }
 
-// renderPage ejecuta la plantilla completa antes de escribir la respuesta, para no enviar HTML a medias.
+// renderPage runs the full template before writing the response, so that no half-written HTML is sent.
 func renderPage(c *gin.Context, status int, page string, data pageData) {
 	body, err := web.Render(page, data)
 	if err != nil {
-		logger.Default.With("page", page, "error", err.Error()).Error("error al renderizar la página")
+		logger.Default.With("page", page, "error", err.Error()).Error("error rendering the page")
 		c.String(http.StatusInternalServerError, msgServerError)
 		return
 	}
 	c.Data(status, "text/html; charset=utf-8", body)
 }
 
-// initial devuelve la primera letra del usuario en mayúscula, para el avatar del header.
+// initial returns the first letter of the user in uppercase, for the header avatar.
 func initial(name string) string {
 	r, _ := utf8.DecodeRuneInString(name)
 	if r == utf8.RuneError {

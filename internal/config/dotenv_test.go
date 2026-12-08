@@ -29,11 +29,11 @@ func TestParseDotEnvLine(t *testing.T) {
 			continue
 		}
 		if ok != c.ok || key != c.key || value != c.value {
-			t.Errorf("parseDotEnvLine(%q) = (%q, %q, %v); quiero (%q, %q, %v)", c.in, key, value, ok, c.key, c.value, c.ok)
+			t.Errorf("parseDotEnvLine(%q) = (%q, %q, %v); want (%q, %q, %v)", c.in, key, value, ok, c.key, c.value, c.ok)
 		}
 	}
 	if _, _, _, err := parseDotEnvLine("SIN_IGUAL"); err == nil {
-		t.Error("una línea sin '=' debe fallar")
+		t.Error("a line without '=' must fail")
 	}
 }
 
@@ -52,15 +52,15 @@ func TestLoadDotEnvNoSobrescribeEntorno(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := os.Getenv("ATLAS_TEST_DOTENV_A"); got != "desde-entorno" {
-		t.Errorf("el entorno debía ganar: %q", got)
+		t.Errorf("the environment should win: %q", got)
 	}
 	if got := os.Getenv("ATLAS_TEST_DOTENV_B"); got != "desde-archivo" {
-		t.Errorf("variable ausente en el entorno debía venir del archivo: %q", got)
+		t.Errorf("a variable missing from the environment should come from the file: %q", got)
 	}
 }
 
 func TestLoadDotEnvArchivoInexistente(t *testing.T) {
 	if err := loadDotEnv(filepath.Join(t.TempDir(), "no-existe")); err != nil {
-		t.Errorf("un .env ausente no es error: %v", err)
+		t.Errorf("a missing .env is not an error: %v", err)
 	}
 }

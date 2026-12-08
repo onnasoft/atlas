@@ -9,15 +9,15 @@ import (
 	"time"
 )
 
-// ErrNotPublic indica que el host apunta a una dirección que no es pública (localhost, red privada, loopback).
+// ErrNotPublic reports that the host points to an address that is not public (localhost, private network, loopback).
 var ErrNotPublic = errors.New("the domain must be a public host")
 
-// ErrUnresolvable indica que el nombre del host no resuelve a ninguna dirección.
+// ErrUnresolvable reports that the host name does not resolve to any address.
 var ErrUnresolvable = errors.New("the domain does not resolve")
 
-// CheckPublicHost rechaza hosts que no son públicos: localhost, direcciones privadas, de loopback o
-// link-local, y nombres que resuelven a alguna de ellas. Impide usar el rastreador para llegar a la
-// red interna desde el panel.
+// CheckPublicHost rejects hosts that are not public: localhost, private, loopback or link-local
+// addresses, and names that resolve to any of them. It prevents using the crawler to reach the
+// internal network from the admin panel.
 func CheckPublicHost(ctx context.Context, host string) error {
 	name := host
 	if h, _, err := net.SplitHostPort(host); err == nil {

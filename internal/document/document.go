@@ -1,8 +1,8 @@
-// Package document define el modelo de contenido de Atlas: documentos y fragmentos (chunks).
+// Package document defines Atlas's content model: documents and chunks.
 //
-// Es independiente del backend de almacenamiento y del rastreo. Los tipos llevan etiquetas JSON
-// para que cualquier adaptador (el servicio atlas-storage, PostgreSQL, un índice) los use sin
-// conocer la extracción.
+// It is independent of the storage backend and of the crawler. The types carry JSON tags
+// so that any adapter (the atlas-storage service, PostgreSQL, an index) can use them without
+// knowing about extraction.
 package document
 
 import (
@@ -18,52 +18,52 @@ import (
 )
 
 const (
-	// DefaultChunkBytes es el tamaño objetivo de cada fragmento.
+	// DefaultChunkBytes is the target size of each chunk.
 	DefaultChunkBytes = 1200
-	// MaxContentBytes limita el contenido de un documento; lo que sobra se descarta.
+	// MaxContentBytes limits the content of a document; the excess is discarded.
 	MaxContentBytes = 800_000
 )
 
-// Document es una página procesada.
+// Document is a processed page.
 type Document struct {
-	ID           string    `json:"id"`            // SHA-256 de la URL canónica: estable mientras la URL no cambie
-	URL          string    `json:"url"`           // URL normalizada por la que se descargó
-	CanonicalURL string    `json:"canonical_url"` // URL canónica declarada por la página, o la URL descargada
+	ID           string    `json:"id"`            // SHA-256 of the canonical URL: stable as long as the URL does not change
+	URL          string    `json:"url"`           // normalized URL it was downloaded from
+	CanonicalURL string    `json:"canonical_url"` // canonical URL declared by the page, or the downloaded URL
 	Title        string    `json:"title"`
 	Description  string    `json:"description,omitempty"`
 	Language     string    `json:"language,omitempty"`
 	Content      string    `json:"content"`      // texto normalizado en Markdown ligero
-	ContentHash  string    `json:"content_hash"` // SHA-256 del contenido normalizado
-	Source       string    `json:"source"`       // "html" o "markdown": de qué formato se extrajo
+	ContentHash  string    `json:"content_hash"` // SHA-256 of the normalized content
+	Source       string    `json:"source"`       // "html" or "markdown": the format it was extracted from
 	FetchedAt    time.Time `json:"fetched_at"`
-	Version      int       `json:"version"`                // versión confirmada en el índice; la pone el rastreador
-	DuplicateOf  string    `json:"duplicate_of,omitempty"` // ID del original si este contenido ya existe en otra URL
+	Version      int       `json:"version"`                // version committed in the index; set by the crawler
+	DuplicateOf  string    `json:"duplicate_of,omitempty"` // ID of the original if this content already exists at another URL
 	Chunks       []Chunk   `json:"chunks"`
 }
 
-// Chunk es un fragmento del contenido de un documento.
+// Chunk is a fragment of a document's content.
 type Chunk struct {
-	ID         string `json:"id"` // SHA-256 de (ID del documento, posición): estable
+	ID         string `json:"id"` // SHA-256 of (document ID, position): stable
 	DocumentID string `json:"document_id"`
-	Ordinal    int    `json:"ordinal"` // posición dentro del documento, desde 0
-	Heading    string `json:"heading"` // último encabezado antes del fragmento
+	Ordinal    int    `json:"ordinal"` // position within the document, starting at 0
+	Heading    string `json:"heading"` // last heading before the chunk
 	Text       string `json:"text"`
-	Hash       string `json:"hash"` // SHA-256 del texto del fragmento
+	Hash       string `json:"hash"` // SHA-256 of the chunk text
 }
 
-// IDFor devuelve el identificador de un documento a partir de su URL canónica ya normalizada.
+// IDFor returns the identifier of a document from its already normalized canonical URL.
 func IDFor(canonicalURL string) string {
 	return sha256Hex(canonicalURL)
 }
 
-// ContentHash devuelve el hash del contenido ya normalizado.
+// ContentHash returns the hash of the already normalized content.
 func ContentHash(content string) string {
 	return sha256Hex(content)
 }
 
-// Normalize deja el texto en una forma estable: Unicode NFC, saltos de línea LF, espacios
-// repetidos colapsados, sin espacios al borde de cada línea y como máximo una línea en blanco seguida.
-// Dos extracciones del mismo contenido producen exactamente el mismo texto.
+// Normalize puts the text in a stable form: Unicode NFC, LF line breaks, spaces
+// collapsed, no spaces at the edge of each line, and at most one consecutive blank line.
+// Two extractions of the same content produce exactly the same text.
 func Normalize(s string) string {
 	s = norm.NFC.String(s)
 	s = strings.ReplaceAll(s, "\r\n", "\n")
@@ -87,9 +87,9 @@ func Normalize(s string) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
-// Chunks parte el contenido en fragmentos de hasta maxBytes bytes. Los cortes caen entre párrafos;
-// un párrafo más largo se parte en el límite de un carácter. Un encabezado siempre inicia un fragmento.
-// El mismo documento produce los mismos fragmentos e identificadores.
+// Chunks splits the content into chunks of up to maxBytes bytes. The cuts fall between paragraphs;
+// a longer paragraph is split at a character boundary. A heading always starts a chunk.
+// The same document produces the same chunks and identifiers.
 func Chunks(d Document, maxBytes int) []Chunk {
 	if maxBytes <= 0 {
 		maxBytes = DefaultChunkBytes
@@ -142,8 +142,8 @@ func isHeading(block string) bool {
 	return strings.HasPrefix(block, "#") && !strings.HasPrefix(block, "#!")
 }
 
-// splitLong parte un bloque que no cabe en maxBytes en trozos de como mucho maxBytes bytes,
-// sin cortar caracteres UTF-8.
+// splitLong splits a block that does not fit in maxBytes into pieces of at most maxBytes bytes,
+// without cutting UTF-8 characters.
 func splitLong(block string, maxBytes int) []string {
 	if len(block) <= maxBytes {
 		return []string{block}
@@ -166,7 +166,7 @@ func splitLong(block string, maxBytes int) []string {
 	return pieces
 }
 
-// truncate corta s a como mucho max bytes, sin partir un carácter.
+// truncate cuts s to at most max bytes, without splitting a character.
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -183,33 +183,44 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Record es el resultado de consultar el índice para un documento antes de guardarlo.
+// Record is the result of querying the index for a document before storing it.
 type Record struct {
-	Version     int    // versión que tendrá el documento tras confirmarse
-	Changed     bool   // el contenido cambió respecto a la última versión confirmada
-	DuplicateOf string // ID de otro documento con el mismo contenido; vacío si no hay duplicado
+	Version     int    // version the document will have once committed
+	Changed     bool   // the content changed since the last committed version
+	DuplicateOf string // ID of another document with the same content; empty if there is no duplicate
 }
 
-// Index guarda qué versión de cada documento se ha procesado y detecta contenido duplicado.
-// Lookup no escribe nada; Commit confirma la versión después de que el contenido se haya guardado.
+// Index stores which version of each document has been processed and detects duplicate content. Every
+// implementation must satisfy the invariants documented here; internal/contract.DocumentIndex verifies them
+// and must pass.
+//
+// Invariantes:
+//   - Lookup writes nothing, and repeating it gives the same result.
+//   - New document: Version 1 and Changed true. Hash different from the committed one: current Version + 1 and Changed
+//     true. Mismo hash: Version actual y Changed false.
+//   - DuplicateOf only points to another document with the same hash created earlier. An original never points to
+//     itself.
+//   - Commit is idempotent: repeating it leaves the same state.
+//   - Find returns the IDs of the documents with that URL; empty if there are none.
+//   - Remove is idempotent. Documents that pointed to the removed one stop having DuplicateOf.
 type Index interface {
 	Lookup(ctx context.Context, doc Document) (Record, error)
 	Commit(ctx context.Context, doc Document, rec Record) error
-	// Find devuelve los IDs de los documentos guardados con esa URL de descarga.
+	// Find returns the IDs of the stored documents with that download URL.
 	Find(ctx context.Context, url string) ([]string, error)
-	// Remove borra un documento del índice. Es idempotente.
+	// Remove deletes a document from the index. It is idempotent.
 	Remove(ctx context.Context, id string) error
 }
 
-// Sink recibe los documentos nuevos o cambiados que deben guardarse en el almacenamiento.
-// Put y Delete deben ser idempotentes: repetirlos no duplica ni falla.
+// Sink receives the new or changed documents that must be stored in the storage.
+// Invariant: Put and Delete are idempotent. Repeating them neither duplicates nor fails.
 type Sink interface {
 	Put(ctx context.Context, doc Document) error
 	Delete(ctx context.Context, id string) error
 }
 
-// NormalizeLanguage devuelve la subetiqueta principal de un código de idioma en minúsculas: "es-MX" y
-// "ES_mx" dan "es". Devuelve vacío si el valor no es un código básico de 2 o 3 letras.
+// NormalizeLanguage returns the primary subtag of a language code in lowercase: "es-MX" and
+// "ES_mx" give "es". It returns empty if the value is not a basic 2- or 3-letter code.
 func NormalizeLanguage(raw string) string {
 	primary := strings.ToLower(strings.TrimSpace(raw))
 	if i := strings.IndexAny(primary, "-_"); i >= 0 {

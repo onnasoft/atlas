@@ -1,4 +1,4 @@
-// Semáforo: limita cuántas tareas corren a la vez. Las demás esperan su turno.
+// Semaphore: limits how many tasks run at the same time. The rest wait their turn.
 export class Semaphore {
   private active = 0;
   private readonly waiting: Array<() => void> = [];
@@ -8,7 +8,7 @@ export class Semaphore {
     this.max = max;
   }
 
-  // acquire espera un lugar libre y devuelve la función que lo libera. Llamarla dos veces no hace nada.
+  // acquire waits for a free slot and returns the function that releases it. Calling it twice does nothing.
   async acquire(): Promise<() => void> {
     if (this.active < this.max) {
       this.active++;

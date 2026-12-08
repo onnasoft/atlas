@@ -1,6 +1,6 @@
-// Package crawler descubre, descarga y encola las URLs que Atlas debe procesar.
-// La cola de trabajo vive en NATS JetStream (frontier.go); el resto del paquete
-// decide qué URLs entran a la cola y qué se hace con cada una.
+// Package crawler discovers, downloads and queues the URLs that Atlas must process.
+// The work queue lives in NATS JetStream (frontier.go); the rest of the package
+// decides which URLs enter the queue and what is done with each one.
 package crawler
 
 import (
@@ -11,9 +11,9 @@ import (
 	"strings"
 )
 
-// Normalize devuelve la forma canónica de una URL http(s): esquema y host en minúsculas,
-// sin puerto por defecto, sin fragmento ni credenciales, con la ruta limpia y los parámetros
-// de la consulta ordenados. Dos URLs que se normalizan igual son la misma página para Atlas.
+// Normalize returns the canonical form of an http(s) URL: scheme and host in lowercase,
+// no default port, no fragment or credentials, a clean path and sorted query parameters.
+// Two URLs that normalize to the same value are the same page for Atlas.
 func Normalize(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -22,12 +22,12 @@ func Normalize(raw string) (*url.URL, error) {
 
 	u.Scheme = strings.ToLower(u.Scheme)
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("esquema no soportado %q", u.Scheme)
+		return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
 	}
 
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
-		return nil, errors.New("URL sin host")
+		return nil, errors.New("URL without host")
 	}
 	port := u.Port()
 	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
@@ -50,7 +50,7 @@ func Normalize(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// cleanPath resuelve "." y ".." y conserva la barra final, que en algunos sitios distingue recursos.
+// cleanPath resolves "." and ".." and keeps the trailing slash, which on some sites distinguishes resources.
 func cleanPath(p string) string {
 	if p == "" {
 		return "/"

@@ -17,7 +17,7 @@
         {{if .Notice}}
         <div role="alert" class="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{.Notice}}</div>
         {{else}}
-        <form hx-get="/admin/search-results" hx-target="#resultados" hx-swap="innerHTML" hx-trigger="submit, change from:#modo, change from:#idioma-busqueda" class="mt-6 flex flex-wrap gap-2">
+        <form hx-get="/admin/search-results" hx-target="#results" hx-swap="innerHTML" hx-trigger="submit, change from:#modo, change from:#search-language" class="mt-6 flex flex-wrap gap-2">
           <label for="consulta" class="sr-only">Search query</label>
           <input id="consulta" name="q" type="search" value="{{.Query}}" maxlength="500" placeholder="Search the stored pages"
                  class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
@@ -26,14 +26,14 @@
             <option value="lexical"{{if eq .Mode "lexical"}} selected{{end}}>Text</option>
             <option value="hybrid"{{if eq .Mode "hybrid"}} selected{{end}}>Hybrid (text + meaning)</option>
           </select>
-          <label for="idioma-busqueda" class="sr-only">Language</label>
-          <select id="idioma-busqueda" name="language" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+          <label for="search-language" class="sr-only">Language</label>
+          <select id="search-language" name="language" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
             <option value="">All languages</option>
             {{range .Languages}}<option value="{{.}}"{{if eq . $.Language}} selected{{end}}>{{.}}</option>{{end}}
           </select>
           <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Search</button>
         </form>
-        <div id="resultados" class="mt-4" {{if .Query}}hx-get="/admin/search-results?q={{.Query}}&mode={{.Mode}}&language={{.Language}}" hx-trigger="load"{{end}}></div>
+        <div id="results" class="mt-4" {{if .Query}}hx-get="/admin/search-results?q={{.Query}}&mode={{.Mode}}&language={{.Language}}" hx-trigger="load"{{end}}></div>
         {{end}}
       </div>
     </main>

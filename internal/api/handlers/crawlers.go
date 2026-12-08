@@ -14,10 +14,10 @@ import (
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
-// CrawlersHandler atiende la pantalla de rastreadores: qué dominios se rastrean, cómo va cada uno
-// y detener uno.
+// CrawlersHandler serves the crawlers screen: which domains are crawled, how each one is doing
+// and stopping one.
 type CrawlersHandler struct {
-	Crawl CrawlAdmin // nil si el rastreador está desactivado
+	Crawl CrawlAdmin // nil if the crawler is disabled
 }
 
 type crawlersPage struct {
@@ -27,14 +27,14 @@ type crawlersPage struct {
 	Revisits []revisitOption
 }
 
-// revisitOption es una opción del intervalo de revisita; Selected marca la vigente.
+// revisitOption is an option of the revisit interval; Selected marks the current one.
 type revisitOption struct {
 	Value    string
 	Label    string
 	Selected bool
 }
 
-// revisitChoices son los intervalos que el panel ofrece. Solo estos se aceptan al guardar.
+// revisitChoices are the intervals the panel offers. Only these are accepted when saving.
 var revisitChoices = []struct {
 	value, label string
 	d            time.Duration
@@ -47,15 +47,15 @@ var revisitChoices = []struct {
 	{"720h", "Every 30 days", 720 * time.Hour},
 }
 
-// crawlerNotice es un aviso en un fragmento; Warn lo muestra como advertencia.
+// crawlerNotice is a notice in a fragment; Warn shows it as a warning.
 type crawlerNotice struct {
 	Message string
 	Warn    bool
 }
 
-// crawlerRow es una fila de la tabla de rastreadores.
+// crawlerRow is a row of the crawlers table.
 type crawlerRow struct {
-	Revisits  []revisitOption // intervalo del dominio; "default" si usa el global
+	Revisits  []revisitOption // domain interval; "default" if it uses the global one
 	Host      string
 	URL       string
 	Added     string
@@ -75,7 +75,7 @@ const (
 	msgCrawlerRemoveErr = "Could not stop the domain. Try again."
 )
 
-// Page muestra la pantalla de rastreadores. La tabla se carga y se refresca sola.
+// Page shows the crawlers screen. The table loads and refreshes by itself.
 func (h *CrawlersHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := crawlersPage{
@@ -96,7 +96,7 @@ func (h *CrawlersHandler) Page(c *gin.Context) {
 	renderHTML(c, http.StatusOK, "crawlers", data)
 }
 
-// List muestra cada dominio con sus contadores.
+// List shows each domain with its counters.
 func (h *CrawlersHandler) List(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgIndexingNoCrawler, Warn: true})
@@ -105,19 +105,19 @@ func (h *CrawlersHandler) List(c *gin.Context) {
 	ctx := c.Request.Context()
 	seeds, err := h.Crawl.ListSeeds(ctx)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron listar las semillas")
+		logger.Default.With("error", err.Error()).Error("could not list the seeds")
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: "Could not read the domains.", Warn: true})
 		return
 	}
 	summaries, err := h.Crawl.Progress(ctx)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo leer el progreso de los rastreadores")
+		logger.Default.With("error", err.Error()).Error("could not read the crawlers' progress")
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: "Could not read progress.", Warn: true})
 		return
 	}
 	overrides, err := h.Crawl.HostRevisits(ctx)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron leer los intervalos por dominio")
+		logger.Default.With("error", err.Error()).Error("could not read the per-domain intervals")
 		overrides = map[string]time.Duration{}
 	}
 	global := h.Crawl.RevisitInterval(ctx)
@@ -144,8 +144,8 @@ func (h *CrawlersHandler) List(c *gin.Context) {
 	renderPartialHTML(c, "crawlers", "crawlers_list", rows)
 }
 
-// Stop quita el dominio del alcance del rastreador. Sus URLs pendientes pasan a omitidas y los
-// documentos ya guardados se quedan en el almacenamiento.
+// Stop removes the domain from the crawler's scope. Its pending URLs move to skipped and the
+// documents already stored stay in storage.
 func (h *CrawlersHandler) Stop(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgIndexingNoCrawler, Warn: true})
@@ -161,7 +161,7 @@ func (h *CrawlersHandler) Stop(c *gin.Context) {
 	case errors.Is(err, crawler.ErrSeedNotFound):
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgCrawlerNotFound, Warn: true})
 	case err != nil:
-		logger.Default.With("host", host).With("error", err.Error()).Error("no se pudo detener el dominio")
+		logger.Default.With("host", host).With("error", err.Error()).Error("could not stop the domain")
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgCrawlerRemoveErr, Warn: true})
 	default:
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{
@@ -170,21 +170,21 @@ func (h *CrawlersHandler) Stop(c *gin.Context) {
 	}
 }
 
-// revisitOptionsFor arma el selector de un dominio. Sin intervalo propio marca "default": el global.
-func revisitOptionsFor(propio, global time.Duration) []revisitOption {
-	valorPropio := "default"
-	if propio > 0 {
-		valorPropio = valorDeRevisita(propio)
+// revisitOptionsFor builds the selector of a domain. Without its own interval it marks "default": the global one.
+func revisitOptionsFor(own, global time.Duration) []revisitOption {
+	ownValue := "default"
+	if own > 0 {
+		ownValue = revisitValue(own)
 	}
-	opciones := []revisitOption{{Value: "default", Label: "Default (" + etiquetaDeRevisita(global) + ")", Selected: valorPropio == "default"}}
+	options := []revisitOption{{Value: "default", Label: "Default (" + revisitLabel(global) + ")", Selected: ownValue == "default"}}
 	for _, o := range revisitChoices {
-		opciones = append(opciones, revisitOption{Value: o.value, Label: o.label, Selected: valorPropio == o.value})
+		options = append(options, revisitOption{Value: o.value, Label: o.label, Selected: ownValue == o.value})
 	}
-	return opciones
+	return options
 }
 
-// valorDeRevisita devuelve la opción del panel que corresponde a d; vacío si no es una de ellas.
-func valorDeRevisita(d time.Duration) string {
+// revisitValue returns the panel option that corresponds to d; empty if it is not one of them.
+func revisitValue(d time.Duration) string {
 	for _, o := range revisitChoices {
 		if o.d == d {
 			return o.value
@@ -193,8 +193,8 @@ func valorDeRevisita(d time.Duration) string {
 	return ""
 }
 
-// etiquetaDeRevisita describe un intervalo para mostrarlo.
-func etiquetaDeRevisita(d time.Duration) string {
+// revisitLabel describes an interval for display.
+func revisitLabel(d time.Duration) string {
 	for _, o := range revisitChoices {
 		if o.d == d {
 			return o.label
@@ -203,29 +203,29 @@ func etiquetaDeRevisita(d time.Duration) string {
 	return "every " + d.String()
 }
 
-// SetRevisit guarda el intervalo de revisita elegido para el dominio del formulario, o el global si no
-// hay dominio. Las visitas ya programadas conservan su fecha; las siguientes usan el nuevo intervalo.
+// SetRevisit saves the chosen revisit interval for the form's domain, or the global one if there is no
+// domain. Visits already scheduled keep their date; the next ones use the new interval.
 func (h *CrawlersHandler) SetRevisit(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgIndexingNoCrawler, Warn: true})
 		return
 	}
 	host := strings.ToLower(strings.TrimSpace(c.PostForm("host")))
-	valor := c.PostForm("interval")
+	value := c.PostForm("interval")
 
 	var d time.Duration
 	label := "Default"
-	if valor != "default" || host == "" {
+	if value != "default" || host == "" {
 		var choice *struct {
 			value, label string
 			d            time.Duration
 		}
 		for i := range revisitChoices {
-			if revisitChoices[i].value == valor {
+			if revisitChoices[i].value == value {
 				choice = &revisitChoices[i]
 			}
 		}
-		if choice == nil || (host == "" && valor == "default") {
+		if choice == nil || (host == "" && value == "default") {
 			renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: "Choose one of the listed intervals.", Warn: true})
 			return
 		}
@@ -237,7 +237,7 @@ func (h *CrawlersHandler) SetRevisit(c *gin.Context) {
 	}
 
 	if err := h.Crawl.SetHostRevisit(c.Request.Context(), host, d); err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo guardar el intervalo de revisita")
+		logger.Default.With("error", err.Error()).Error("could not save the revisit interval")
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: "Could not save the interval. Try again.", Warn: true})
 		return
 	}
@@ -249,7 +249,7 @@ func (h *CrawlersHandler) SetRevisit(c *gin.Context) {
 		Message: "Revisit interval saved for " + scope + ": " + label + ". Pages already scheduled keep their date; the next visits use the new interval."})
 }
 
-// hostExists indica si host es un dominio que se rastrea.
+// hostExists reports whether host is a domain being crawled.
 func (h *CrawlersHandler) hostExists(c *gin.Context, host string) bool {
 	seeds, err := h.Crawl.ListSeeds(c.Request.Context())
 	if err != nil {
@@ -263,7 +263,7 @@ func (h *CrawlersHandler) hostExists(c *gin.Context, host string) bool {
 	return false
 }
 
-// Reindex programa para ya la revisita de todas las páginas ya indexadas.
+// Reindex schedules the revisit of all the already indexed pages for now.
 func (h *CrawlersHandler) Reindex(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: msgIndexingNoCrawler, Warn: true})
@@ -271,7 +271,7 @@ func (h *CrawlersHandler) Reindex(c *gin.Context) {
 	}
 	n, err := h.Crawl.ReindexAll(c.Request.Context())
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo programar la reindexación")
+		logger.Default.With("error", err.Error()).Error("could not schedule the reindex")
 		renderPartialHTML(c, "crawlers", "crawlers_notice", crawlerNotice{Message: "Could not schedule the reindex. Try again.", Warn: true})
 		return
 	}

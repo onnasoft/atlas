@@ -23,15 +23,15 @@ func TestNormalize(t *testing.T) {
 			continue
 		}
 		if got := u.String(); got != want {
-			t.Errorf("Normalize(%q) = %q, quiero %q", in, got, want)
+			t.Errorf("Normalize(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
 
-func TestNormalizeRechaza(t *testing.T) {
+func TestNormalizeRejects(t *testing.T) {
 	for _, in := range []string{"mailto:a@b.c", "javascript:void(0)", "/relativa", "ftp://x.org/a", ""} {
 		if _, err := Normalize(in); err == nil {
-			t.Errorf("Normalize(%q) debía fallar", in)
+			t.Errorf("Normalize(%q) should have failed", in)
 		}
 	}
 }
@@ -56,43 +56,43 @@ Sitemap: https://example.org/sitemap.xml
 		target string
 		want   bool
 	}{
-		{"/", false},  // el grupo "atlasbot" prevalece sobre "*"
-		{"/x", false}, // y bloquea todo
+		{"/", false},  // the "atlasbot" group takes precedence over "*"
+		{"/x", false}, // and blocks everything
 	}
 	for _, c := range casos {
 		if got := r.Allowed(agentUA, c.target); got != c.want {
-			t.Errorf("Allowed(atlasbot, %q) = %v, quiero %v", c.target, got, c.want)
+			t.Errorf("Allowed(atlasbot, %q) = %v, want %v", c.target, got, c.want)
 		}
 	}
 	if d := r.CrawlDelay(agentUA); d != 2*time.Second {
-		t.Errorf("CrawlDelay = %v, quiero 2s", d)
+		t.Errorf("CrawlDelay = %v, want 2s", d)
 	}
 	if !reflect.DeepEqual(r.Sitemaps, []string{"https://example.org/sitemap.xml"}) {
 		t.Errorf("Sitemaps = %v", r.Sitemaps)
 	}
 
-	// Con otro agente se aplica el grupo "*": regla más larga gana.
-	otro := "OtroBot/1.0"
-	if !r.Allowed(otro, "/privado/publico/a") {
-		t.Error("Allow más largo debe ganar a Disallow")
+	// With another agent the "*" group applies: the longest rule wins.
+	other := "OtherBot/1.0"
+	if !r.Allowed(other, "/privado/publico/a") {
+		t.Error("the longer Allow must win over Disallow")
 	}
-	if r.Allowed(otro, "/privado/secreto") {
-		t.Error("/privado/secreto debe estar bloqueado para *")
+	if r.Allowed(other, "/privado/secreto") {
+		t.Error("/private/secret must be blocked for *")
 	}
-	if r.Allowed(otro, "/docs/manual.pdf") {
-		t.Error("el comodín $ debe bloquear los PDF")
+	if r.Allowed(other, "/docs/manual.pdf") {
+		t.Error("the $ wildcard must block PDFs")
 	}
-	if !r.Allowed(otro, "/docs/manual.pdf?v=2") {
-		t.Error("$ solo ancla al final: con query no debe bloquear")
+	if !r.Allowed(other, "/docs/manual.pdf?v=2") {
+		t.Error("$ only anchors at the end: with a query it must not block")
 	}
 }
 
-func TestRobotsVacioYDisallowAll(t *testing.T) {
+func TestRobotsEmptyAndDisallowAll(t *testing.T) {
 	if !ParseRobots("").Allowed(agentUA, "/cualquiera") {
-		t.Error("robots.txt vacío debe permitir todo")
+		t.Error("empty robots.txt must allow everything")
 	}
 	if DisallowAll().Allowed(agentUA, "/") {
-		t.Error("DisallowAll debe bloquear todo")
+		t.Error("DisallowAll must block everything")
 	}
 }
 
@@ -101,20 +101,20 @@ func TestExtractLinks(t *testing.T) {
 	html := `<html><head><base href="https://cdn.example.org/docs/"></head>
 <body>
   <a href="intro.html">intro</a>
-  <a href=" /raiz ">raíz</a>
-  <a>sin href</a>
-  <a href="https://otro.org/x#y">externo</a>
-  <link href="no-es-enlace.css">
+  <a href=" /root ">root</a>
+  <a>no href</a>
+  <a href="https://other.org/x#y">external</a>
+  <link href="not-a-link.css">
 </body></html>`
 
 	got := ExtractLinks(base, bytes.NewReader([]byte(html)))
 	want := []string{
 		"https://cdn.example.org/docs/intro.html",
-		"https://cdn.example.org/raiz",
-		"https://otro.org/x#y",
+		"https://cdn.example.org/root",
+		"https://other.org/x#y",
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ExtractLinks = %v\nquiero %v", got, want)
+		t.Errorf("ExtractLinks = %v\nwant %v", got, want)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestParseSitemap(t *testing.T) {
 	}
 }
 
-func TestHostLimiterEspera(t *testing.T) {
+func TestHostLimiterWaits(t *testing.T) {
 	l := NewHostLimiter()
 	ctx := t.Context()
 	inicio := time.Now()
@@ -154,8 +154,8 @@ func TestHostLimiterEspera(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// La primera pasa de inmediato; las dos siguientes esperan 50 ms cada una.
+	// The first one passes immediately; the next two wait 50 ms each.
 	if d := time.Since(inicio); d < 100*time.Millisecond {
-		t.Errorf("tres peticiones en %v; debían esperar al menos 100ms", d)
+		t.Errorf("tres peticiones en %v; should take at least 100ms", d)
 	}
 }

@@ -8,19 +8,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Version se puede sobrescribir al compilar:
+// Version can be overridden at build time:
 //
 //	go build -ldflags "-X github.com/onnasoft/atlas/internal/api/handlers.Version=1.0.0"
 var Version = "dev"
 
 var startTime = time.Now()
 
-// Health responde si el servicio está vivo. Pensado para health checks.
+// Health reports whether the service is alive. Meant for health checks.
 func Health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-// Status devuelve información básica del servicio.
+// Status returns basic information about the service.
 func Status(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"service":        "atlas",

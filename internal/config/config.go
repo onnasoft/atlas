@@ -1,7 +1,7 @@
-// Package config lee la configuración de Atlas desde atlas.yaml.
+// Package config reads Atlas's configuration from atlas.yaml.
 //
-// La configuración no secreta vive en el YAML. Los secretos no van en el archivo: se escriben
-// como ${NOMBRE_VARIABLE} y se resuelven desde el entorno, que puede venir de .env.
+// Non-secret configuration lives in the YAML. Secrets do not go in the file: they are written
+// as ${VARIABLE_NAME} and are resolved from the environment, which can come from .env.
 package config
 
 import (
@@ -19,11 +19,11 @@ import (
 	"github.com/onnasoft/atlas/internal/crawler"
 )
 
-// DefaultFile es el archivo de configuración que se busca en el directorio de trabajo.
-// ATLAS_CONFIG permite usar otra ruta.
+// DefaultFile is the configuration file looked up in the working directory.
+// ATLAS_CONFIG allows using another path.
 const DefaultFile = "atlas.yaml"
 
-// Config es la configuración de arranque del servidor, ya validada.
+// Config is the server's startup configuration, already validated.
 type Config struct {
 	Addr         string
 	LogFormat    string
@@ -33,18 +33,18 @@ type Config struct {
 	NATSURL      string
 	CrawlEnabled bool
 	Crawl        crawler.Config
-	CrawlBrowser CrawlBrowser // renderización con JavaScript vía browser-worker
+	CrawlBrowser CrawlBrowser // rendering with JavaScript via browser-worker
 
-	StorageURL   string // vacío: no se usa el servicio de almacenamiento
+	StorageURL   string // empty: the storage service is not used
 	StorageToken string
 
-	MCPToken string // vacío: el endpoint MCP para agentes no está disponible
+	MCPToken string // empty: the MCP endpoint for agents is not available
 
-	DatabaseURL string // PostgreSQL con el estado del rastreo; obligatorio si el rastreador está activo
+	DatabaseURL string // PostgreSQL with the crawl state; required if the crawler is enabled
 }
 
-// file refleja la estructura de atlas.yaml. Los valores por defecto se cargan antes de decodificar,
-// así que cualquier clave omitida conserva su valor por defecto.
+// file mirrors the structure of atlas.yaml. Default values are loaded before decoding,
+// so any omitted key keeps its default value.
 type file struct {
 	Server struct {
 		Addr         string `yaml:"addr"`
@@ -54,7 +54,7 @@ type file struct {
 	Admin struct {
 		Username     string `yaml:"username"`
 		PasswordHash string `yaml:"password_hash"`
-		Password     string `yaml:"password"` // solo local: se hashea al arrancar
+		Password     string `yaml:"password"` // local only: hashed at startup
 	} `yaml:"admin"`
 	NATS struct {
 		URL string `yaml:"url"`
@@ -108,8 +108,8 @@ func defaultFile() file {
 	return f
 }
 
-// Load lee .env (si existe), luego atlas.yaml y devuelve la configuración validada.
-// Si ATLAS_CONFIG no está definida y atlas.yaml no existe, se usan los valores por defecto.
+// Load reads .env (if it exists), then atlas.yaml, and returns the validated configuration.
+// If ATLAS_CONFIG is not set and atlas.yaml does not exist, the default values are used.
 func Load() (Config, error) {
 	if err := loadDotEnv(getenv("ATLAS_ENV_FILE", ".env")); err != nil {
 		return Config{}, err
@@ -128,7 +128,7 @@ func Load() (Config, error) {
 	return decode(data)
 }
 
-// decode interpreta el contenido de atlas.yaml. Sin contenido devuelve la configuración por defecto.
+// decode parses the content of atlas.yaml. With no content it returns the default configuration.
 func decode(data []byte) (Config, error) {
 	f := defaultFile()
 	if len(data) > 0 {
@@ -163,10 +163,10 @@ func (f file) toConfig() (Config, error) {
 		return Config{}, errors.New("storage.url requiere storage.token (usa ${ATLAS_STORAGE_TOKEN})")
 	}
 	if f.Crawler.MaxDepth < 0 || f.Crawler.MaxPagesPerHost < 0 || f.Crawler.Workers < 0 {
-		return Config{}, errors.New("crawler: max_depth, max_pages_per_host y workers no pueden ser negativos")
+		return Config{}, errors.New("crawler: max_depth, max_pages_per_host and workers cannot be negative")
 	}
 	if f.Crawler.MaxAttempts < 1 || f.Crawler.DispatchBatch < 1 {
-		return Config{}, errors.New("crawler: max_attempts y dispatch_batch deben ser al menos 1")
+		return Config{}, errors.New("crawler: max_attempts and dispatch_batch must be at least 1")
 	}
 	delay, err := parseDuration("crawler.delay", f.Crawler.Delay)
 	if err != nil {
@@ -181,7 +181,7 @@ func (f file) toConfig() (Config, error) {
 		return Config{}, err
 	}
 	if revisit <= 0 || lease <= 0 {
-		return Config{}, errors.New("crawler: revisit_interval y lease deben ser mayores que cero")
+		return Config{}, errors.New("crawler: revisit_interval and lease must be greater than zero")
 	}
 	btimeout := f.Crawler.Browser.Timeout
 	if btimeout == "" {
@@ -196,7 +196,7 @@ func (f file) toConfig() (Config, error) {
 		probes = 3
 	}
 	if probes < 0 {
-		return Config{}, errors.New("crawler.browser.probes no puede ser negativo")
+		return Config{}, errors.New("crawler.browser.probes cannot be negative")
 	}
 	reviseAfter := f.Crawler.Browser.ReviseAfter
 	if reviseAfter == "" {
@@ -207,7 +207,7 @@ func (f file) toConfig() (Config, error) {
 		return Config{}, err
 	}
 	if revise <= 0 {
-		return Config{}, errors.New("crawler.browser.revise_after debe ser mayor que cero")
+		return Config{}, errors.New("crawler.browser.revise_after must be greater than zero")
 	}
 	subject := f.Crawler.Browser.Subject
 	if subject == "" {
@@ -252,26 +252,26 @@ func (f file) toConfig() (Config, error) {
 func parseDuration(field, v string) (time.Duration, error) {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < 0 {
-		return 0, fmt.Errorf("%s debe ser una duración como 1s o 500ms, no %q", field, v)
+		return 0, fmt.Errorf("%s must be a duration such as 1s or 500ms, not %q", field, v)
 	}
 	return d, nil
 }
 
-// CrawlBrowser configura la renderización con JavaScript del rastreador.
+// CrawlBrowser configures the crawler's rendering with JavaScript.
 type CrawlBrowser struct {
 	Enabled     bool
-	Subject     string        // asunto NATS de los workers
-	Timeout     time.Duration // espera máxima de la respuesta; mayor que el tiempo máximo del worker
-	Probes      int           // páginas comparadas antes de decidir si un host depende de JavaScript
-	ReviseAfter time.Duration // cada cuánto se vuelve a decidir el modo de un host
+	Subject     string        // NATS subject of the workers
+	Timeout     time.Duration // maximum wait for the reply; longer than the worker's maximum time
+	Probes      int           // pages compared before deciding whether a host depends on JavaScript
+	ReviseAfter time.Duration // how often a host's mode is decided again
 }
 
-// refPattern reconoce referencias ${NOMBRE} a variables de entorno. Los valores que solo contienen
-// "$" (como un hash bcrypt) no se tocan.
+// refPattern recognizes ${NAME} references to environment variables. Values that only contain
+// "$" (such as a bcrypt hash) are left alone.
 var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// expandNode sustituye ${VAR} por el valor de la variable en todos los valores escalares del YAML.
-// Una variable sin definir se sustituye por cadena vacía, así que un secreto opcional no es un error.
+// expandNode replaces ${VAR} with the variable's value in all the scalar values of the YAML.
+// An undefined variable is replaced with an empty string, so an optional secret is not an error.
 func expandNode(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
 		n.Value = refPattern.ReplaceAllStringFunc(n.Value, func(ref string) string {

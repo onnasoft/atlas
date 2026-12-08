@@ -10,22 +10,22 @@ import (
 	"golang.org/x/net/html"
 )
 
-// skipTags son elementos cuyo texto no forma parte del contenido: scripts, estilos, navegación, pies.
+// skipTags are elements whose text is not part of the content: scripts, styles, navigation, footers.
 var skipTags = map[string]bool{
 	"script": true, "style": true, "noscript": true, "template": true, "svg": true,
 	"iframe": true, "nav": true, "footer": true, "aside": true, "form": true,
 	"button": true, "select": true, "option": true, "textarea": true,
 }
 
-// blockTags separan párrafos.
+// blockTags separate paragraphs.
 var blockTags = map[string]bool{
 	"p": true, "div": true, "section": true, "article": true, "main": true, "header": true,
 	"ul": true, "ol": true, "dl": true, "dt": true, "dd": true, "table": true, "tr": true,
 	"blockquote": true, "pre": true, "figure": true, "figcaption": true, "hr": true,
 }
 
-// FromHTML extrae título, descripción, idioma, URL canónica y el texto principal de una página HTML.
-// Usa <main>, o <article>, o <body>, en ese orden, y descarta navegación, pies y scripts.
+// FromHTML extracts the title, description, language, canonical URL and main text of an HTML page.
+// It uses <main>, or <article>, or <body>, in that order, and discards navigation, footers and scripts.
 func FromHTML(pageURL *url.URL, body io.Reader, fetchedAt time.Time) (Document, error) {
 	root, err := html.Parse(body)
 	if err != nil {
@@ -69,7 +69,7 @@ func FromHTML(pageURL *url.URL, body io.Reader, fetchedAt time.Time) (Document, 
 	return doc, nil
 }
 
-// FromMarkdown toma una respuesta text/markdown como documento. El título es el primer encabezado de nivel 1.
+// FromMarkdown takes a text/markdown response as a document. The title is the first level-1 heading.
 func FromMarkdown(pageURL *url.URL, body []byte, fetchedAt time.Time) Document {
 	content := truncate(Normalize(string(body)), MaxContentBytes)
 	doc := Document{
@@ -93,7 +93,7 @@ var (
 	mdAutoLink   = regexp.MustCompile(`<(https?://[^>\s]+)>`)
 )
 
-// MarkdownLinks devuelve los enlaces de un documento Markdown, resueltos contra base.
+// MarkdownLinks returns the links of a Markdown document, resolved against base.
 func MarkdownLinks(base *url.URL, body []byte) []string {
 	var out []string
 	add := func(raw string) {
@@ -172,7 +172,7 @@ func headingLevel(tag string) int {
 	return 0
 }
 
-// findElement devuelve el primer elemento con ese nombre en orden de documento, o nil.
+// findElement returns the first element with that name in document order, or nil.
 func findElement(n *html.Node, name string) *html.Node {
 	if n.Type == html.ElementNode && n.Data == name {
 		return n
@@ -233,8 +233,8 @@ func metaContent(root *html.Node, name string) string {
 	return walk(root)
 }
 
-// canonicalHref devuelve la URL canónica declarada, resuelta, si está en el mismo host que la página.
-// Una canonical que apunta a otro sitio se ignora para que una página no reclame la identidad de otra.
+// canonicalHref returns the declared canonical URL, resolved, if it is on the same host as the page.
+// A canonical that points to another site is ignored so that a page cannot claim another page's identity.
 func canonicalHref(root *html.Node, pageURL *url.URL) string {
 	var walk func(*html.Node) string
 	walk = func(n *html.Node) string {

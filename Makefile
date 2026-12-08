@@ -1,11 +1,11 @@
-# Atlas. Requiere Go 1.27+. El CSS de Tailwind usa el CLI standalone (sin Node.js).
+# Atlas. Requires Go 1.27+. The Tailwind CSS uses the standalone CLI (no Node.js).
 TAILWIND := bin/tailwindcss
 CSS_IN   := internal/api/web/src/input.css
 CSS_OUT  := internal/api/web/static/css/app.css
 
 .PHONY: run build test css tailwind-cli nats postgres
 
-# Descarga el CLI standalone de Tailwind v4 (Linux x64). En macOS cambia el archivo a tailwindcss-macos-arm64 o tailwindcss-macos-x64.
+# Downloads the standalone Tailwind v4 CLI (Linux x64). On macOS, change the file to tailwindcss-macos-arm64 or tailwindcss-macos-x64.
 tailwind-cli: $(TAILWIND)
 
 $(TAILWIND):
@@ -13,7 +13,7 @@ $(TAILWIND):
 	curl -sSLo $(TAILWIND) https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-linux-x64
 	chmod +x $(TAILWIND)
 
-# Compila el CSS de las plantillas y lo deja en static/css, donde lo embebe el binario.
+# Compiles the template CSS into static/css, where the binary embeds it.
 css: $(TAILWIND)
 	$(TAILWIND) -i $(CSS_IN) -o $(CSS_OUT) --minify
 
@@ -26,11 +26,11 @@ build: css
 test:
 	go test ./...
 
-# Levanta un servidor NATS con JetStream para la cola del rastreador (requiere Docker).
+# Starts a NATS server with JetStream for the crawler queue (requires Docker).
 nats:
 	docker run --rm -p 4222:4222 nats:2 -js
 
-# PostgreSQL de desarrollo para el estado del rastreo (requiere Docker). Usa el puerto 5433 para no
-# chocar con un PostgreSQL local en el 5432. Contraseña solo para desarrollo.
+# Development PostgreSQL for the crawl state (requires Docker). It uses port 5433 so it does not
+# clash with a local PostgreSQL on 5432. The password is for development only.
 postgres:
 	docker run --rm -p 5433:5432 -e POSTGRES_PASSWORD=atlas -e POSTGRES_DB=atlas postgres:16

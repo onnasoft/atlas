@@ -15,7 +15,7 @@ type CrawlState struct {
 	pool *pgxpool.Pool
 }
 
-// NewCrawlState crea el almacén de estado del rastreo sobre un pool ya migrado con Open.
+// NewCrawlState creates the crawl state store on a pool already migrated with Open.
 func NewCrawlState(pool *pgxpool.Pool) *CrawlState {
 	return &CrawlState{pool: pool}
 }
@@ -23,7 +23,7 @@ func NewCrawlState(pool *pgxpool.Pool) *CrawlState {
 var _ crawler.CrawlState = (*CrawlState)(nil)
 
 func (s *CrawlState) Discover(ctx context.Context, url, host string, depth int, source string, now time.Time) error {
-	// Una semilla que vuelve tras haber sido descartada reactiva la URL; el resto se deja como está.
+	// A seed that comes back after being dropped reactivates the URL; the rest is left as it is.
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO crawl_urls (url, host, depth, source, state, next_run_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, 'pending', $5, $5, $5)
@@ -130,7 +130,7 @@ func (s *CrawlState) SkipHost(ctx context.Context, host string) error {
 	return err
 }
 
-// collect lee las filas de una consulta sobre crawl_urls. Las columnas van en el orden de las consultas.
+// collect reads the rows of a query over crawl_urls. The columns are in the order of the queries.
 func collect(rows pgx.Rows) ([]crawler.Record, error) {
 	defer rows.Close()
 	var out []crawler.Record
@@ -154,7 +154,7 @@ func collect(rows pgx.Rows) ([]crawler.Record, error) {
 	return out, nil
 }
 
-// Summary cuenta las URLs por host y estado, y los documentos guardados por host.
+// Summary counts the URLs per host and state, and the stored documents per host.
 func (s *CrawlState) Summary(ctx context.Context) ([]crawler.HostSummary, error) {
 	byHost := map[string]*crawler.HostSummary{}
 	summaryOf := func(host string) *crawler.HostSummary {
@@ -217,8 +217,8 @@ func (s *CrawlState) Summary(ctx context.Context) ([]crawler.HostSummary, error)
 	return out, nil
 }
 
-// ForceRevisit programa para ya todas las URLs terminadas y borra su ETag y Last-Modified, para que la
-// próxima visita descargue la página completa en lugar de recibir un 304. Devuelve cuántas URLs afectó.
+// ForceRevisit schedules all finished URLs for now and clears their ETag and Last-Modified, so that the
+// next visit downloads the full page instead of receiving a 304. It returns how many URLs it affected.
 func (s *CrawlState) ForceRevisit(ctx context.Context, now time.Time) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE crawl_urls SET next_run_at = $1, etag = '', last_modified = '', updated_at = now()

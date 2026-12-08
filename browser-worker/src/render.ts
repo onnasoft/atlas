@@ -1,11 +1,11 @@
-// Renderiza una página con Chromium: ejecuta su JavaScript y devuelve el HTML resultante.
+// Renders a page with Chromium: runs its JavaScript and returns the resulting HTML.
 //
-// Garantías:
-//   - Solo URLs http/https públicas: cada petición de red de la página (incluidas redirecciones y
-//     recursos) pasa por la política de red; lo que no cumple se aborta.
-//   - Tiempo máximo por página, contando la espera en la cola.
-//   - Número máximo de páginas en paralelo.
-//   - El navegador se reinicia tras maxRenders páginas, sin cortar las que siguen abiertas.
+// Guarantees:
+//   - Only public http/https URLs: every network request of the page (including redirects and
+//     resources) goes through the network policy; anything that does not comply is aborted.
+//   - Maximum time per page, counting the wait in the queue.
+//   - Maximum number of pages in parallel.
+//   - The browser restarts after maxRenders pages, without cutting off the ones still open.
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { Semaphore } from "./limit.ts";
 import type { Config } from "./config.ts";
@@ -25,15 +25,15 @@ export class RenderFailure extends Error {
 
 export interface Rendered {
   url: string;       // URL final, tras redirecciones
-  status: number;    // código HTTP de la navegación principal
+  status: number;    // HTTP status code of the main navigation
   html: string;      // HTML renderizado, truncado a maxHTMLBytes
   truncated: boolean;
 }
 
 export type Launcher = (cfg: Config) => Promise<Browser>;
 
-// Sin proxy configurado se pasa --no-proxy-server: un proxy del sistema que pida credenciales hace
-// fallar todas las páginas con ERR_INVALID_AUTH_CREDENTIALS. Con ATLAS_BROWSER_PROXY se usa ese proxy.
+// Without a configured proxy --no-proxy-server is passed: a system proxy that asks for credentials makes
+// every page fail with ERR_INVALID_AUTH_CREDENTIALS. With ATLAS_BROWSER_PROXY that proxy is used.
 export const launchChromium: Launcher = (cfg) =>
   chromium.launch({
     headless: true,
@@ -44,8 +44,8 @@ export const launchChromium: Launcher = (cfg) =>
       : undefined,
   });
 
-// slot es un navegador y cuántas páginas usan ahora mismo. Un navegador retirado se cierra cuando
-// su última página termina, así un reinicio no corta páginas en curso.
+// slot is a browser and how many pages are using it right now. A retired browser is closed when
+// its last page finishes, so a restart does not cut off pages in progress.
 interface Slot {
   browser: Browser;
   active: number;
@@ -66,7 +66,7 @@ export class Renderer {
     this.sem = new Semaphore(cfg.concurrency);
   }
 
-  // render devuelve el HTML renderizado de rawURL o lanza RenderFailure.
+  // render returns the rendered HTML of rawURL or throws RenderFailure.
   async render(rawURL: string): Promise<Rendered> {
     const verdict = checkURL(rawURL);
     if (!verdict.ok) throw new RenderFailure(verdict.code, verdict.reason);
@@ -80,7 +80,7 @@ export class Renderer {
     }
   }
 
-  // close cierra el navegador actual. Las páginas en curso terminan antes de cerrarse.
+  // close closes the current browser. Pages in progress finish before it closes.
   async close(): Promise<void> {
     if (this.slot) {
       this.slot.retired = true;
@@ -89,17 +89,17 @@ export class Renderer {
     }
   }
 
-  // acquireBefore espera un lugar en el semáforo, pero no más allá del deadline.
+  // acquireBefore waits for a slot in the semaphore, but not beyond the deadline.
   private async acquireBefore(deadline: number): Promise<() => void> {
     const pending = this.sem.acquire();
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new RenderFailure("busy", "el worker está ocupado")), Math.max(0, deadline - Date.now()));
+      timer = setTimeout(() => reject(new RenderFailure("busy", "the worker is busy")), Math.max(0, deadline - Date.now()));
     });
     try {
       return await Promise.race([pending, expired]);
     } catch (err) {
-      // Si la espera venció, el lugar se libera cuando llegue, para no perderlo.
+      // If the wait expired, the slot is released when it arrives, so it is not lost.
       pending.then((release) => release()).catch(() => {});
       throw err;
     } finally {
@@ -130,8 +130,8 @@ export class Renderer {
       const page = await context.newPage();
       const remaining = () => Math.max(1, deadline - Date.now());
       const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: remaining() });
-      // Espera a que terminen los recursos que cargan contenido; sin límite estricto, algunas páginas
-      // tienen peticiones de analítica que nunca acaban.
+      // Waits for the resources that load content to finish; without a strict limit, some pages
+      // have analytics requests that never end.
       await page.waitForLoadState("networkidle", { timeout: Math.min(5_000, remaining()) }).catch(() => {});
 
       const html = await page.content();
@@ -144,7 +144,7 @@ export class Renderer {
         truncated,
       };
     } catch (err) {
-      // El detalle de Playwright se registra aquí; al cliente solo llega el código.
+      // The Playwright detail is logged here; only the code reaches the client.
       console.error(`render ${url}:`, err instanceof Error ? err.message.split("\n")[0] : String(err));
       throw toFailure(err);
     } finally {
@@ -153,7 +153,7 @@ export class Renderer {
     }
   }
 
-  // currentSlot devuelve el navegador vigente, lanzándolo o reiniciándolo si hace falta.
+  // currentSlot returns the current browser, launching or restarting it if needed.
   private async currentSlot(): Promise<Slot> {
     if (this.slot && this.slot.browser.isConnected() && this.renders < this.cfg.maxRenders) {
       this.renders++;
@@ -171,7 +171,7 @@ export class Renderer {
 
   private async openSlot(): Promise<Slot> {
     if (this.slot) {
-      // El anterior se sustituye: se cierra cuando sus páginas terminen.
+      // The previous one is replaced: it closes when its pages finish.
       const old = this.slot;
       old.retired = true;
       if (old.active === 0) await old.browser.close().catch(() => {});
@@ -194,24 +194,24 @@ export class Renderer {
   }
 }
 
-// withTimeout falla con "timeout" si la operación no termina antes del deadline.
+// withTimeout fails with "timeout" if the operation does not finish before the deadline.
 function withTimeout<T>(p: Promise<T>, deadline: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new RenderFailure("timeout", "la página tardó demasiado")), Math.max(0, deadline - Date.now()));
+    timer = setTimeout(() => reject(new RenderFailure("timeout", "the page took too long")), Math.max(0, deadline - Date.now()));
   });
   return Promise.race([p, expired]).finally(() => clearTimeout(timer));
 }
 
-// toFailure traduce los errores de Playwright a códigos del protocolo, sin filtrar detalles internos.
+// toFailure maps Playwright errors to protocol codes, without leaking internal details.
 function toFailure(err: unknown): RenderFailure {
   if (err instanceof RenderFailure) return err;
   const message = err instanceof Error ? err.message : String(err);
   if (message.includes("ERR_BLOCKED_BY_CLIENT") || message.includes("blockedbyclient")) {
-    return new RenderFailure("blocked", "la página intentó conectarse a un destino no permitido");
+    return new RenderFailure("blocked", "the page tried to connect to a target that is not allowed");
   }
   if (err instanceof Error && err.name === "TimeoutError") {
-    return new RenderFailure("timeout", "la página tardó demasiado");
+    return new RenderFailure("timeout", "the page took too long");
   }
-  return new RenderFailure("render_failed", "no se pudo renderizar la página");
+  return new RenderFailure("render_failed", "could not render the page");
 }

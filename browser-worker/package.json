@@ -2,7 +2,7 @@
   "name": "atlas-browser-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Renderiza páginas con JavaScript para el rastreador de Atlas. Recibe peticiones por NATS y responde con el HTML renderizado.",
+  "description": "Renders pages with JavaScript for the Atlas crawler. Receives requests over NATS and replies with the rendered HTML.",
   "type": "module",
   "engines": {
     "node": ">=22.6"

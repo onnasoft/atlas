@@ -1,2 +1,2 @@
--- Buscar un documento por la URL con la que se descargó (para borrarlo cuando la página desaparece).
+-- Look up a document by the URL it was downloaded from (to delete it when the page disappears).
 CREATE INDEX documents_url ON documents (url);

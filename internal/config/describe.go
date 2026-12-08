@@ -5,20 +5,20 @@ import (
 	"time"
 )
 
-// Row es un dato de la configuración para mostrar: una etiqueta y su valor.
+// Row is a configuration item to display: a label and its value.
 type Row struct {
 	Label string
 	Value string
 }
 
-// Section agrupa filas de la configuración efectiva.
+// Section groups rows of the effective configuration.
 type Section struct {
 	Title string
 	Rows  []Row
 }
 
-// Sections describe la configuración efectiva de Atlas para la pantalla de ajustes. Los secretos
-// (contraseñas, tokens, URL de la base de datos y de NATS) nunca salen: solo se indica si están definidos.
+// Sections describes Atlas's effective configuration for the settings screen. Secrets
+// (passwords, tokens, the database and NATS URLs) are never shown: only whether they are set is indicated.
 func (c Config) Sections() []Section {
 	return []Section{
 		{Title: "Server", Rows: []Row{
@@ -60,7 +60,7 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-// configured devuelve "configured" o "not configured" para los datos sensibles.
+// configured returns "configured" or "not configured" for sensitive data.
 func configured(b bool) string {
 	if b {
 		return "configured"

@@ -19,7 +19,7 @@ import (
 	"github.com/onnasoft/atlas/internal/storage"
 )
 
-// DocumentIndex es el índice de documentos de Atlas (PostgreSQL). nil si no hay base de datos.
+// DocumentIndex is Atlas's document index (PostgreSQL). nil if there is no database.
 type DocumentIndex interface {
 	List(ctx context.Context, f document.ListFilter, limit, offset int) ([]document.Summary, int, error)
 	Languages(ctx context.Context) ([]string, error)
@@ -27,14 +27,14 @@ type DocumentIndex interface {
 	Get(ctx context.Context, id string) (document.Summary, error)
 }
 
-// DocumentReader lee el contenido de un documento desde el almacenamiento. nil si no está configurado.
+// DocumentReader reads the content of a document from storage. nil if it is not configured.
 type DocumentReader interface {
 	GetDocument(ctx context.Context, id string) (storage.Document, error)
 }
 
 const (
 	documentsPageSize   = 50
-	documentPreviewSize = 4000 // caracteres del contenido que se muestran en la ficha
+	documentPreviewSize = 4000 // characters of the content shown on the record
 	msgDocumentsNoDB    = "Documents are not available: configure database.url in atlas.yaml."
 	msgDocumentsNoStore = "Document content is not available: configure storage in atlas.yaml."
 	msgDocumentNotFound = "That document does not exist."
@@ -42,10 +42,10 @@ const (
 
 var documentIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// DocumentsHandler atiende la pantalla de documentos: lista, búsqueda y ficha de cada uno.
+// DocumentsHandler serves the documents screen: list, search and the record of each one.
 type DocumentsHandler struct {
-	Index  DocumentIndex  // nil si no hay base de datos
-	Reader DocumentReader // nil si no hay almacenamiento
+	Index  DocumentIndex  // nil if there is no database
+	Reader DocumentReader // nil if there is no storage
 }
 
 type documentsPage struct {
@@ -84,7 +84,7 @@ type documentDetail struct {
 	Found     bool
 }
 
-// Page muestra la lista de documentos. La búsqueda y la paginación van en la URL.
+// Page shows the list of documents. Search and pagination go in the URL.
 func (h *DocumentsHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := documentsPage{
@@ -100,14 +100,14 @@ func (h *DocumentsHandler) Page(c *gin.Context) {
 		data.Language = document.NormalizeLanguage(c.Query("language"))
 		langs, err := h.Index.Languages(c.Request.Context())
 		if err != nil {
-			logger.Default.With("error", err.Error()).Error("no se pudieron leer los idiomas de los documentos")
+			logger.Default.With("error", err.Error()).Error("could not read the document languages")
 		}
 		data.Languages = langs
 	}
 	renderHTML(c, http.StatusOK, "documents", data)
 }
 
-// List muestra una página de documentos.
+// List shows a page of documents.
 func (h *DocumentsHandler) List(c *gin.Context) {
 	if h.Index == nil {
 		renderPartialHTML(c, "documents", "documents_notice", crawlerNotice{Message: msgDocumentsNoDB, Warn: true})
@@ -124,19 +124,19 @@ func (h *DocumentsHandler) List(c *gin.Context) {
 	filter := document.ListFilter{Query: q, Language: lang, IncludeDuplicates: showDup}
 	items, total, err := h.Index.List(ctx, filter, documentsPageSize, (page-1)*documentsPageSize)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron listar los documentos")
+		logger.Default.With("error", err.Error()).Error("could not list the documents")
 		renderPartialHTML(c, "documents", "documents_notice", crawlerNotice{Message: "Could not read documents.", Warn: true})
 		return
 	}
 	originals, duplicates, err := h.Index.Counts(ctx)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron contar los documentos")
+		logger.Default.With("error", err.Error()).Error("could not count the documents")
 		renderPartialHTML(c, "documents", "documents_notice", crawlerNotice{Message: "Could not read documents.", Warn: true})
 		return
 	}
 	langs, err := h.Index.Languages(ctx)
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron leer los idiomas de los documentos")
+		logger.Default.With("error", err.Error()).Error("could not read the document languages")
 	}
 	pages := (total + documentsPageSize - 1) / documentsPageSize
 	rows := documentRows{
@@ -153,7 +153,7 @@ func (h *DocumentsHandler) List(c *gin.Context) {
 	renderPartialHTML(c, "documents", "documents_list", rows)
 }
 
-// Detail muestra la ficha de un documento: datos del índice y contenido del almacenamiento.
+// Detail shows the record of a document: index data and storage content.
 func (h *DocumentsHandler) Detail(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := documentDetail{pageData: pageData{
@@ -178,7 +178,7 @@ func (h *DocumentsHandler) Detail(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo leer el documento")
+		logger.Default.With("error", err.Error()).Error("could not read the document")
 		data.Notice = "Could not read the document."
 		renderHTML(c, http.StatusInternalServerError, "document", data)
 		return
@@ -195,7 +195,7 @@ func (h *DocumentsHandler) Detail(c *gin.Context) {
 	case errors.Is(err, storage.ErrNotFound):
 		data.Notice = "The content is not in storage yet."
 	case err != nil:
-		logger.Default.With("error", err.Error()).Error("no se pudo leer el contenido del documento")
+		logger.Default.With("error", err.Error()).Error("could not read the document content")
 		data.Notice = "Could not read the content from storage."
 	default:
 		data.Storage = true
@@ -226,7 +226,7 @@ func listURL(f document.ListFilter, page int) string {
 	return "/admin/documents-list?" + v.Encode()
 }
 
-// formatMetadata muestra los metadatos como pares clave: valor, ordenados por clave.
+// formatMetadata shows the metadata as key: value pairs, sorted by key.
 func formatMetadata(m map[string]any) string {
 	if len(m) == 0 {
 		return ""

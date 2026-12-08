@@ -1,4 +1,4 @@
--- Idioma de cada documento (subetiqueta principal, "es"), tomado del atributo lang de la página.
--- Vacío en los documentos guardados antes de este cambio hasta que se vuelvan a descargar.
+-- Language of each document (primary subtag, "es"), taken from the page's lang attribute.
+-- Empty for documents stored before this change until they are downloaded again.
 ALTER TABLE documents ADD COLUMN language TEXT NOT NULL DEFAULT '';
 CREATE INDEX documents_language ON documents (language);

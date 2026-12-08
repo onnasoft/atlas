@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,39 +63,39 @@
 </head>
 <body>
   <main>
-    <span class="badge">Proyecto en desarrollo inicial</span>
+    <span class="badge">Early development</span>
     <h1>Atlas</h1>
-    <p class="tagline">Motor extensible de crawling, indexado y recuperación de conocimiento.</p>
+    <p class="tagline">An extensible engine for crawling, indexing and retrieving knowledge.</p>
 
     <p>
-      Atlas descubre, recolecta, procesa, indexa y recupera información pública de la web.
-      Su foco inicial es la documentación técnica y está diseñado para evolucionar hacia un
-      motor de recuperación de conocimiento de propósito general. Es una base de búsqueda e
-      indexación independiente de cualquier modelo de lenguaje.
+      Atlas discovers, collects, processes, indexes and retrieves publicly available information from the web.
+      Its initial focus is technical documentation, and it is designed to evolve into a
+      general-purpose knowledge retrieval engine. It is a search and indexing foundation that is
+      independent of any language model.
     </p>
 
-    <h2>Componentes</h2>
+    <h2>Components</h2>
     <ul>
-      <li><strong>Crawler:</strong> descubre y obtiene contenido web.</li>
-      <li><strong>Scheduler y Queue:</strong> coordinan tareas y revisitas.</li>
-      <li><strong>Document e Indexing:</strong> normalizan contenido y construyen índices.</li>
-      <li><strong>Search:</strong> recupera contenido relevante.</li>
-      <li><strong>API:</strong> expone la funcionalidad a aplicaciones externas.</li>
+      <li><strong>Crawler:</strong> discovers and fetches web content.</li>
+      <li><strong>Scheduler and Queue:</strong> coordinate tasks and revisits.</li>
+      <li><strong>Document and Indexing:</strong> normalize content and build indexes.</li>
+      <li><strong>Search:</strong> retrieves relevant content.</li>
+      <li><strong>API:</strong> exposes the functionality to external applications.</li>
     </ul>
 
-    <h2>Estado del servicio</h2>
+    <h2>Service status</h2>
     <div class="panel" id="status">
-      <div class="row"><span>estado</span><span class="dot">consultando…</span></div>
+      <div class="row"><span>status</span><span class="dot">checking…</span></div>
     </div>
 
     <div class="links">
       <a href="/health">/health</a>
       <a href="/api/v1/status">/api/v1/status</a>
-      <a href="/login">Acceder al panel</a>
-      <a href="https://github.com/onnasoft/atlas">Código fuente</a>
+      <a href="/login">Sign in to the panel</a>
+      <a href="https://github.com/onnasoft/atlas">Source code</a>
     </div>
 
-    <footer>OnnaSoft · Licencia por definir</footer>
+    <footer>OnnaSoft · License to be defined</footer>
   </main>
 
   <script>
@@ -108,7 +108,7 @@
           `<div class="row"><span>${k}</span><span>${v}</span></div>`
         ).join("");
       } catch (e) {
-        box.innerHTML = `<div class="row"><span>estado</span><span>no disponible</span></div>`;
+        box.innerHTML = `<div class="row"><span>status</span><span>unavailable</span></div>`;
       }
     })();
   </script>

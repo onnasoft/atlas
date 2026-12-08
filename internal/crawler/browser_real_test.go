@@ -20,10 +20,10 @@ import (
 	"github.com/onnasoft/atlas/internal/storetest"
 )
 
-// Esta prueba levanta el browser-worker real (Node + Chromium) contra el NATS de la prueba y verifica
-// que el rastreador recibe el contenido que solo existe después de ejecutar JavaScript.
-// Necesita node, un Chrome (ATLAS_BROWSER_EXECUTABLE o /usr/bin/google-chrome) y la base de pruebas.
-func TestRastreoConNavegadorRealRenderizaJavaScript(t *testing.T) {
+// This test starts the real browser-worker (Node + Chromium) against the test NATS and verifies
+// that the crawler receives content that only exists after running JavaScript.
+// It needs node, a Chrome (ATLAS_BROWSER_EXECUTABLE or /usr/bin/google-chrome) and the test database.
+func TestCrawlWithRealBrowserRendersJavaScript(t *testing.T) {
 	if testing.Short() {
 		t.Skip("prueba lenta: usa Chromium real")
 	}
@@ -32,25 +32,25 @@ func TestRastreoConNavegadorRealRenderizaJavaScript(t *testing.T) {
 		chrome = "/usr/bin/google-chrome"
 	}
 	if _, err := os.Stat(chrome); err != nil {
-		t.Skipf("no hay Chrome en %s", chrome)
+		t.Skipf("no Chrome in %s", chrome)
 	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("no hay node en el PATH")
+		t.Skip("no node in PATH")
 	}
 	script, err := filepath.Abs("../../browser-worker/src/index.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// La página solo tiene texto después de ejecutar su script.
+	// The page only has text after running its script.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/robots.txt":
 			return
 		case "/app":
 			page(w, `<div id="app"></div><script>document.getElementById('app').innerHTML =
-				'<main><h1>Catálogo generado en el navegador</h1><p>'+ 'Este párrafo solo existe tras ejecutar JavaScript. '.repeat(6) +'</p></main>';</script>`)
+				'<main><h1>Catalog generated in the browser</h1><p>'+ 'This paragraph only exists after running JavaScript. '.repeat(6) +'</p></main>';</script>`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -60,7 +60,7 @@ func TestRastreoConNavegadorRealRenderizaJavaScript(t *testing.T) {
 	nc := natstest.Conn(t)
 	const subject = "atlas.browser.render"
 
-	// El worker real. Permite destinos privados porque la página de prueba está en 127.0.0.1.
+	// The real worker. It allows private targets because the test page is on 127.0.0.1.
 	var salida safeBuf
 	cmd := exec.CommandContext(t.Context(), node, script)
 	cmd.Dir = filepath.Dir(filepath.Dir(script))
@@ -79,14 +79,14 @@ func TestRastreoConNavegadorRealRenderizaJavaScript(t *testing.T) {
 		_ = cmd.Process.Signal(os.Interrupt)
 		_ = cmd.Wait()
 	})
-	esperarHasta(t, func() bool { return strings.Contains(salida.String(), "escuchando") }, "el worker no arrancó: "+salida.String())
+	waitUntil(t, func() bool { return strings.Contains(salida.String(), "listening") }, "the worker did not start: "+salida.String())
 
 	pool := storetest.Pool(t)
-	sink := newSumidero()
+	sink := newSink()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	nav := browser.NewClient(nc, subject, 45*time.Second)
-	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), configPrueba(),
+	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), testConfig(),
 		crawler.WithDocuments(store.NewDocuments(pool), sink),
 		crawler.WithBrowser(nav, store.NewHostRenders(pool), 1, time.Hour))
 	if err != nil {
@@ -97,20 +97,20 @@ func TestRastreoConNavegadorRealRenderizaJavaScript(t *testing.T) {
 	}
 	go func() { _ = c.Run(ctx) }()
 
-	esperarHasta(t, func() bool { return sink.urls()[srv.URL+"/app"] }, "no llegó el documento renderizado; worker: "+salida.String())
+	waitUntil(t, func() bool { return sink.urls()[srv.URL+"/app"] }, "the rendered document did not arrive; worker: "+salida.String())
 	cancel()
 
-	got := contenidoDe(t, sink, srv.URL+"/app")
-	if !strings.Contains(got, "Catálogo generado en el navegador") {
-		t.Errorf("el contenido debe venir de JavaScript, no del HTML original: %q", got)
+	got := contentOf(t, sink, srv.URL+"/app")
+	if !strings.Contains(got, "Catalog generated in the browser") {
+		t.Errorf("the content must come from JavaScript, not from the original HTML: %q", got)
 	}
 	if !strings.Contains(salida.String(), "ok "+srv.URL+"/app") {
-		t.Errorf("el worker no registró el render: %s", salida.String())
+		t.Errorf("the worker did not log the render: %s", salida.String())
 	}
 }
 
-// esperarHasta comprueba cond hasta 60 segundos.
-func esperarHasta(t *testing.T, cond func() bool, msg string) {
+// waitUntil checks cond for up to 60 seconds.
+func waitUntil(t *testing.T, cond func() bool, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for !cond() {
@@ -121,7 +121,7 @@ func esperarHasta(t *testing.T, cond func() bool, msg string) {
 	}
 }
 
-// safeBuf es un buffer seguro para escribirse desde el proceso del worker.
+// safeBuf is a buffer safe to write to from the worker process.
 type safeBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer

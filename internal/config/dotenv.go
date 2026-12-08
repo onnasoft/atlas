@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// loadDotEnv carga las variables de un archivo .env en el entorno del proceso.
-// Las variables que ya existen en el entorno no se sobrescriben: el entorno real gana.
-// Un archivo que no existe no es un error.
+// loadDotEnv loads the variables of a .env file into the process environment.
+// Variables that already exist in the environment are not overwritten: the real environment wins.
+// A file that does not exist is not an error.
 func loadDotEnv(path string) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -40,8 +40,8 @@ func loadDotEnv(path string) error {
 	return sc.Err()
 }
 
-// parseDotEnvLine interpreta una línea KEY=VALUE. Acepta el prefijo "export ", comillas simples o dobles
-// y comentarios al final de líneas sin comillas. Devuelve ok=false para líneas vacías o comentarios.
+// parseDotEnvLine parses a KEY=VALUE line. It accepts the "export " prefix, single or double quotes
+// and comments at the end of unquoted lines. It returns ok=false for empty lines or comments.
 func parseDotEnvLine(line string) (key, value string, ok bool, err error) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
@@ -51,11 +51,11 @@ func parseDotEnvLine(line string) (key, value string, ok bool, err error) {
 
 	k, v, found := strings.Cut(line, "=")
 	if !found {
-		return "", "", false, errors.New("se esperaba CLAVE=VALOR")
+		return "", "", false, errors.New("expected KEY=VALUE")
 	}
 	key = strings.TrimSpace(k)
 	if key == "" || strings.ContainsAny(key, " \t") {
-		return "", "", false, fmt.Errorf("nombre de variable inválido %q", key)
+		return "", "", false, fmt.Errorf("invalid variable name %q", key)
 	}
 
 	v = strings.TrimSpace(v)
@@ -63,7 +63,7 @@ func parseDotEnvLine(line string) (key, value string, ok bool, err error) {
 		quote := v[0]
 		end := strings.LastIndexByte(v, quote)
 		if end == 0 {
-			return "", "", false, fmt.Errorf("comilla sin cerrar en %s", key)
+			return "", "", false, fmt.Errorf("unclosed quote in %s", key)
 		}
 		value = v[1:end]
 		if quote == '"' {

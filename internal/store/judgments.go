@@ -13,14 +13,14 @@ type Judgments struct {
 	pool *pgxpool.Pool
 }
 
-// NewJudgments crea el almacén de juicios sobre un pool ya migrado con Open.
+// NewJudgments creates the judgment store on a pool already migrated with Open.
 func NewJudgments(pool *pgxpool.Pool) *Judgments {
 	return &Judgments{pool: pool}
 }
 
 var _ relevance.Store = (*Judgments)(nil)
 
-// Set guarda o cambia la nota de un fragmento para una consulta.
+// Set stores or changes the grade of a chunk for a query.
 func (j *Judgments) Set(ctx context.Context, jd relevance.Judgment) error {
 	_, err := j.pool.Exec(ctx, `
 		INSERT INTO relevance_judgments (query, chunk_id, document_id, url, grade, updated_at)
@@ -32,14 +32,14 @@ func (j *Judgments) Set(ctx context.Context, jd relevance.Judgment) error {
 	return err
 }
 
-// Clear quita el juicio: el fragmento vuelve a estar sin juzgar.
+// Clear removes the judgment: the chunk becomes unjudged again.
 func (j *Judgments) Clear(ctx context.Context, query, chunkID string) error {
 	_, err := j.pool.Exec(ctx,
 		`DELETE FROM relevance_judgments WHERE query = $1 AND chunk_id = $2`, query, chunkID)
 	return err
 }
 
-// ForQuery devuelve las notas de una consulta por id de fragmento.
+// ForQuery returns the grades of a query by chunk id.
 func (j *Judgments) ForQuery(ctx context.Context, query string) (map[string]relevance.Grade, error) {
 	rows, err := j.pool.Query(ctx,
 		`SELECT chunk_id, grade FROM relevance_judgments WHERE query = $1`, query)
@@ -59,7 +59,7 @@ func (j *Judgments) ForQuery(ctx context.Context, query string) (map[string]rele
 	return out, rows.Err()
 }
 
-// Queries devuelve las consultas con al menos un juicio, en orden.
+// Queries returns the queries with at least one judgment, in order.
 func (j *Judgments) Queries(ctx context.Context) ([]string, error) {
 	rows, err := j.pool.Query(ctx, `SELECT DISTINCT query FROM relevance_judgments ORDER BY query`)
 	if err != nil {

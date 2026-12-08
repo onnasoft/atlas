@@ -12,7 +12,7 @@ import (
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
-// CrawlAdmin es lo que el panel necesita del rastreador. *crawler.Crawler lo cumple.
+// CrawlAdmin is what the panel needs from the crawler. *crawler.Crawler fulfills it.
 type CrawlAdmin interface {
 	AddSeed(ctx context.Context, raw string) (crawler.Seed, error)
 	RemoveSeed(ctx context.Context, host string) error
@@ -27,16 +27,16 @@ type CrawlAdmin interface {
 
 const msgCrawlDisabled = "The crawler is disabled. Set crawler.enabled in atlas.yaml."
 
-// CrawlHandler atiende la administración de las semillas del rastreador.
+// CrawlHandler serves the administration of the crawler's seeds.
 type CrawlHandler struct {
-	Crawler CrawlAdmin // nil si el rastreador no está activo
+	Crawler CrawlAdmin // nil if the crawler is not enabled
 }
 
 type addSeedRequest struct {
 	URL string `json:"url" form:"url"`
 }
 
-// ListSeeds devuelve las semillas guardadas.
+// ListSeeds returns the stored seeds.
 func (h *CrawlHandler) ListSeeds(c *gin.Context) {
 	if h.Crawler == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": msgCrawlDisabled})
@@ -44,7 +44,7 @@ func (h *CrawlHandler) ListSeeds(c *gin.Context) {
 	}
 	seeds, err := h.Crawler.ListSeeds(c.Request.Context())
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudieron leer las semillas")
+		logger.Default.With("error", err.Error()).Error("could not read the seeds")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read the seeds."})
 		return
 	}
@@ -54,7 +54,7 @@ func (h *CrawlHandler) ListSeeds(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"seeds": seeds})
 }
 
-// AddSeed añade una URL de inicio. Su host queda dentro del alcance del rastreo.
+// AddSeed adds a starting URL. Its host is placed within the crawl scope.
 func (h *CrawlHandler) AddSeed(c *gin.Context) {
 	if h.Crawler == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": msgCrawlDisabled})
@@ -73,14 +73,14 @@ func (h *CrawlHandler) AddSeed(c *gin.Context) {
 	case errors.Is(err, crawler.ErrSeedExists):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case err != nil:
-		logger.Default.With("url", req.URL).With("error", err.Error()).Error("no se pudo añadir la semilla")
+		logger.Default.With("url", req.URL).With("error", err.Error()).Error("could not add the seed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "The seed was saved but could not be queued. It will be queued when Atlas restarts."})
 	default:
 		c.JSON(http.StatusCreated, seed)
 	}
 }
 
-// RemoveSeed quita un host del alcance del rastreo. El host va en la ruta.
+// RemoveSeed removes a host from the crawl scope. The host goes in the path.
 func (h *CrawlHandler) RemoveSeed(c *gin.Context) {
 	if h.Crawler == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": msgCrawlDisabled})
@@ -91,7 +91,7 @@ func (h *CrawlHandler) RemoveSeed(c *gin.Context) {
 	case errors.Is(err, crawler.ErrSeedNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case err != nil:
-		logger.Default.With("host", c.Param("host")).With("error", err.Error()).Error("no se pudo quitar la semilla")
+		logger.Default.With("host", c.Param("host")).With("error", err.Error()).Error("could not remove the seed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not remove the seed."})
 	default:
 		c.Status(http.StatusNoContent)

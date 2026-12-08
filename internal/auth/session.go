@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// SessionCookieName es el nombre de la cookie que guarda el token de sesión.
+// SessionCookieName is the name of the cookie that stores the session token.
 const SessionCookieName = "atlas_session"
 
-// IdleTimeout es el tiempo sin actividad tras el cual una sesión expira.
+// IdleTimeout is the time without activity after which a session expires.
 const IdleTimeout = 2 * time.Hour
 
-// Session es el estado que el servidor guarda por cada sesión. El cliente solo tiene el token.
+// Session is the state the server keeps for each session. The client only has the token.
 type Session struct {
 	Username      string
 	Authenticated bool
@@ -24,8 +24,8 @@ type Session struct {
 	expiresAt     time.Time
 }
 
-// store guarda las sesiones en memoria. Indexa por el SHA-256 del token, así que una copia de la
-// memoria no permite reutilizar tokens.
+// store keeps the sessions in memory. It indexes by the SHA-256 of the token, so a copy of the
+// memory does not allow reusing tokens.
 type store struct {
 	mu    sync.Mutex
 	items map[string]*Session
@@ -37,7 +37,7 @@ func newStore(idle time.Duration) *store {
 	return &store{items: map[string]*Session{}, idle: idle, now: time.Now}
 }
 
-// create abre una sesión nueva y devuelve su token en claro. Solo esta vez se expone el token.
+// create opens a new session and returns its token in clear. The token is only exposed this once.
 func (s *store) create(username string, authenticated bool) (string, *Session, error) {
 	token, err := randomToken()
 	if err != nil {
@@ -64,7 +64,7 @@ func (s *store) create(username string, authenticated bool) (string, *Session, e
 	return token, &out, nil
 }
 
-// get devuelve una copia de la sesión y renueva su tiempo de inactividad.
+// get returns a copy of the session and renews its idle time.
 func (s *store) get(token string) (*Session, bool) {
 	if token == "" {
 		return nil, false
@@ -88,7 +88,7 @@ func (s *store) get(token string) (*Session, bool) {
 	return &out, true
 }
 
-// delete invalida un token. Un token desconocido no hace nada.
+// delete invalidates a token. An unknown token does nothing.
 func (s *store) delete(token string) {
 	if token == "" {
 		return
@@ -98,8 +98,8 @@ func (s *store) delete(token string) {
 	delete(s.items, tokenKey(token))
 }
 
-// rotate invalida el token anterior y abre una sesión autenticada nueva. Así un token de antes del
-// login no sirve después (prevención de session fixation).
+// rotate invalidates the previous token and opens a new authenticated session. This way a token from before the
+// login does not work afterwards (session fixation prevention).
 func (s *store) rotate(oldToken, username string) (string, *Session, error) {
 	s.delete(oldToken)
 	return s.create(username, true)
@@ -127,8 +127,8 @@ func tokenKey(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SetSessionCookie escribe la cookie de sesión con HttpOnly y SameSite=Lax. Con secure=true
-// también marca Secure, que debe usarse en producción (HTTPS).
+// SetSessionCookie writes the session cookie with HttpOnly and SameSite=Lax. With secure=true
+// it also sets Secure, which must be used in production (HTTPS).
 func SetSessionCookie(w http.ResponseWriter, token string, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
@@ -140,7 +140,7 @@ func SetSessionCookie(w http.ResponseWriter, token string, secure bool) {
 	})
 }
 
-// ClearSessionCookie borra la cookie de sesión del navegador.
+// ClearSessionCookie deletes the session cookie from the browser.
 func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,

@@ -12,7 +12,7 @@ import (
 	"github.com/onnasoft/atlas/internal/natstest"
 )
 
-// responder atiende peticiones en subject con la función dada.
+// respond serves requests on subject with the given function.
 func responder(t *testing.T, nc *nats.Conn, subject string, fn func(req map[string]string) any) {
 	t.Helper()
 	sub, err := nc.Subscribe(subject, func(m *nats.Msg) {
@@ -49,14 +49,14 @@ func TestRenderDevuelveElHTMLDelWorker(t *testing.T) {
 func TestRenderPropagaElCodigoDeFalloDelWorker(t *testing.T) {
 	nc := natstest.Conn(t)
 	responder(t, nc, "atlas.test.fallo", func(map[string]string) any {
-		return map[string]any{"ok": false, "code": "blocked", "error": "destino no permitido"}
+		return map[string]any{"ok": false, "code": "blocked", "error": "target not allowed"}
 	})
 
 	c := browser.NewClient(nc, "atlas.test.fallo", 5*time.Second)
 	_, err := c.Render(t.Context(), "http://127.0.0.1/")
 	var f *browser.Failure
 	if !errors.As(err, &f) || f.Code != "blocked" {
-		t.Fatalf("error = %v; quiero Failure con código blocked", err)
+		t.Fatalf("error = %v; want Failure with code blocked", err)
 	}
 }
 
@@ -65,20 +65,20 @@ func TestRenderSinWorkerDevuelveErrNoWorker(t *testing.T) {
 	c := browser.NewClient(nc, "atlas.nadie.escucha", 5*time.Second)
 	_, err := c.Render(t.Context(), "https://ejemplo.org/")
 	if !errors.Is(err, browser.ErrNoWorker) {
-		t.Fatalf("error = %v; quiero ErrNoWorker", err)
+		t.Fatalf("error = %v; want ErrNoWorker", err)
 	}
 }
 
 func TestRenderRespuestaMalFormadaEsError(t *testing.T) {
 	nc := natstest.Conn(t)
-	sub, err := nc.Subscribe("atlas.test.roto", func(m *nats.Msg) { _ = m.Respond([]byte("no json")) })
+	sub, err := nc.Subscribe("atlas.test.broken", func(m *nats.Msg) { _ = m.Respond([]byte("not json")) })
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
 
-	c := browser.NewClient(nc, "atlas.test.roto", 5*time.Second)
+	c := browser.NewClient(nc, "atlas.test.broken", 5*time.Second)
 	if _, err := c.Render(t.Context(), "https://ejemplo.org/"); err == nil {
-		t.Fatal("una respuesta que no es JSON debe ser un error")
+		t.Fatal("a response that is not JSON must be an error")
 	}
 }

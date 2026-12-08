@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkURL, hostAllowed, isPublicIP } from "../src/policy.ts";
 
-test("checkURL acepta solo http y https sin credenciales", () => {
+test("checkURL accepts only http and https without credentials", () => {
   assert.equal(checkURL("https://onnasoft.us/es/blog").ok, true);
   assert.equal(checkURL("http://example.com/").ok, true);
-  for (const bad of ["file:///etc/passwd", "ftp://a.org/", "javascript:alert(1)", "no es una url", "https://user:pass@a.org/", "https://"]) {
+  for (const bad of ["file:///etc/passwd", "ftp://a.org/", "javascript:alert(1)", "not a url", "https://user:pass@a.org/", "https://"]) {
     const v = checkURL(bad);
     assert.equal(v.ok, false, bad);
   }
@@ -24,5 +24,5 @@ test("hostAllowed rechaza IP privadas literales y localhost", async () => {
   assert.equal(await hostAllowed("127.0.0.1", false), false);
   assert.equal(await hostAllowed("[::1]", false), false);
   assert.equal(await hostAllowed("localhost", false), false);
-  assert.equal(await hostAllowed("127.0.0.1", true), true, "con allowPrivate (solo pruebas) sí se permite");
+  assert.equal(await hostAllowed("127.0.0.1", true), true, "with allowPrivate (tests only) it is allowed");
 });

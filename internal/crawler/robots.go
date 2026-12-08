@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Robots es la política de un host según su robots.txt (RFC 9309).
+// Robots is the policy of a host according to its robots.txt (RFC 9309).
 type Robots struct {
 	groups   []robotsGroup
 	Sitemaps []string
@@ -26,7 +26,7 @@ type robotsRule struct {
 	re      *regexp.Regexp
 }
 
-// ParseRobots interpreta el contenido de un robots.txt. Un contenido vacío permite todo.
+// ParseRobots parses the content of a robots.txt. Empty content allows everything.
 func ParseRobots(body string) *Robots {
 	r := &Robots{}
 	cur := -1
@@ -45,7 +45,7 @@ func ParseRobots(body string) *Robots {
 
 		switch key {
 		case "user-agent":
-			// Varias líneas User-agent seguidas forman un solo grupo; una regla lo cierra.
+			// Several consecutive User-agent lines form a single group; a rule closes it.
 			if cur < 0 || lastWasRule {
 				r.groups = append(r.groups, robotsGroup{})
 				cur = len(r.groups) - 1
@@ -55,7 +55,7 @@ func ParseRobots(body string) *Robots {
 
 		case "allow", "disallow":
 			lastWasRule = true
-			// Un Disallow vacío significa "permitir todo", así que no añade regla.
+			// An empty Disallow means "allow everything", so it adds no rule.
 			if cur < 0 || value == "" {
 				continue
 			}
@@ -80,12 +80,12 @@ func ParseRobots(body string) *Robots {
 	return r
 }
 
-// DisallowAll es la política de un host cuyo robots.txt no se puede leer de forma fiable (5xx).
+// DisallowAll is the policy of a host whose robots.txt cannot be read reliably (5xx).
 func DisallowAll() *Robots {
 	return ParseRobots("User-agent: *\nDisallow: /")
 }
 
-// Allowed indica si userAgent puede pedir target (ruta más consulta). Gana la regla más larga;
+// Allowed reports whether userAgent may request target (path plus query). The longest rule wins;
 // ante empate, Allow.
 func (r *Robots) Allowed(userAgent, target string) bool {
 	g := r.group(userAgent)
@@ -106,7 +106,7 @@ func (r *Robots) Allowed(userAgent, target string) bool {
 	return allowed
 }
 
-// CrawlDelay devuelve el Crawl-delay que el robots.txt pide para userAgent.
+// CrawlDelay returns the Crawl-delay that robots.txt asks for userAgent.
 func (r *Robots) CrawlDelay(userAgent string) time.Duration {
 	if g := r.group(userAgent); g != nil {
 		return g.delay
@@ -114,8 +114,8 @@ func (r *Robots) CrawlDelay(userAgent string) time.Duration {
 	return 0
 }
 
-// group busca el grupo cuyo agente coincide con el product token de userAgent; si no hay,
-// el grupo "*".
+// group finds the group whose agent matches the product token of userAgent; if there is none,
+// the "*" group.
 func (r *Robots) group(userAgent string) *robotsGroup {
 	token := strings.ToLower(strings.TrimSpace(strings.SplitN(userAgent, "/", 2)[0]))
 	var star *robotsGroup
@@ -133,7 +133,7 @@ func (r *Robots) group(userAgent string) *robotsGroup {
 	return star
 }
 
-// compilePattern convierte un patrón de robots.txt (con * y $) en una expresión regular anclada al inicio.
+// compilePattern turns a robots.txt pattern (with * and $) into a regular expression anchored at the start.
 func compilePattern(p string) *regexp.Regexp {
 	anchorEnd := strings.HasSuffix(p, "$")
 	p = strings.TrimSuffix(p, "$")
@@ -148,7 +148,7 @@ func compilePattern(p string) *regexp.Regexp {
 	return regexp.MustCompile(expr)
 }
 
-// Disallows cuenta las reglas Disallow que aplican a userAgent.
+// Disallows counts the Disallow rules that apply to userAgent.
 func (r *Robots) Disallows(userAgent string) int {
 	g := r.group(userAgent)
 	if g == nil {
@@ -165,24 +165,24 @@ func (r *Robots) Disallows(userAgent string) int {
 
 // Veredictos de RobotsReport.Verdict.
 const (
-	VerdictAllowed  = "allowed"    // robots.txt sin restricciones para Atlas
-	VerdictRestrict = "restricted" // robots.txt con rutas prohibidas para Atlas
-	VerdictNoRobots = "no-robots"  // sin robots.txt (4xx): todo está permitido
-	VerdictBlocked  = "blocked"    // error del servidor (5xx): el rastreador no rastrea el host
+	VerdictAllowed  = "allowed"    // robots.txt with no restrictions for Atlas
+	VerdictRestrict = "restricted" // robots.txt with paths forbidden to Atlas
+	VerdictNoRobots = "no-robots"  // no robots.txt (4xx): everything is allowed
+	VerdictBlocked  = "blocked"    // server error (5xx): the crawler does not crawl the host
 )
 
-// RobotsReport resume el robots.txt de un host para decidir si conviene indexarlo.
+// RobotsReport summarizes a host's robots.txt to decide whether it is worth indexing.
 type RobotsReport struct {
 	URL         string        // robots.txt consultado
-	Status      int           // código HTTP de la respuesta
-	Verdict     string        // uno de los Verdict*
-	RootAllowed bool          // si el userAgent puede pedir la raíz del sitio
-	Disallows   int           // reglas Disallow que aplican al userAgent
-	CrawlDelay  time.Duration // Crawl-delay que pide el sitio
+	Status      int           // HTTP status code of the response
+	Verdict     string        // one of the Verdict* values
+	RootAllowed bool          // whether the userAgent may request the site root
+	Disallows   int           // Disallow rules that apply to the userAgent
+	CrawlDelay  time.Duration // Crawl-delay the site asks for
 	Sitemaps    []string      // sitemaps declarados en robots.txt
 }
 
-// InspectRobots descarga y resume el robots.txt de host con la misma política que usa el rastreador.
+// InspectRobots downloads and summarizes the robots.txt of host with the same policy the crawler uses.
 func InspectRobots(ctx context.Context, f *Fetcher, scheme, host, userAgent string) (RobotsReport, error) {
 	robotsURL := scheme + "://" + host + "/robots.txt"
 	resp, err := f.Get(ctx, robotsURL)

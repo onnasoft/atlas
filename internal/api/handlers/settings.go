@@ -8,7 +8,7 @@ import (
 	"github.com/onnasoft/atlas/internal/config"
 )
 
-// SettingsHandler muestra la configuración efectiva de Atlas. Es de solo lectura.
+// SettingsHandler shows Atlas's effective configuration. It is read-only.
 type SettingsHandler struct {
 	Sections []config.Section
 }
@@ -18,7 +18,7 @@ type settingsPage struct {
 	Sections []config.Section
 }
 
-// Page muestra los ajustes. Los cambios se hacen en atlas.yaml y en el entorno, y requieren reiniciar.
+// Page shows the settings. Changes are made in atlas.yaml and in the environment, and require a restart.
 func (h *SettingsHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := settingsPage{

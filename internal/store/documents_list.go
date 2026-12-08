@@ -10,17 +10,17 @@ import (
 	"github.com/onnasoft/atlas/internal/document"
 )
 
-// likeEscaper escapa los comodines de LIKE para que la búsqueda de texto sea literal.
+// likeEscaper escapes the LIKE wildcards so that the text search is literal.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// documentsWhere filtra por texto, idioma y duplicados. Los parámetros son $1 (patrón LIKE),
+// documentsWhere filters by text, language and duplicates. The parameters are $1 (LIKE pattern),
 // $2 (idioma, "" = todos) y $3 (incluir duplicados).
 const documentsWhere = `($1 = '%%' OR url ILIKE $1 OR title ILIKE $1)
 	AND ($2 = '' OR language = $2)
 	AND ($3 OR duplicate_of = '')`
 
-// List devuelve una página de documentos, los más recientes primero, y el total de coincidencias.
-// Sin IncludeDuplicates solo devuelve los originales, que son los que están en el almacenamiento.
+// List returns a page of documents, newest first, and the total number of matches.
+// Without IncludeDuplicates it only returns the originals, which are the ones in the storage.
 func (d *Documents) List(ctx context.Context, f document.ListFilter, limit, offset int) ([]document.Summary, int, error) {
 	pattern := "%" + likeEscaper.Replace(strings.TrimSpace(f.Query)) + "%"
 	args := []any{pattern, f.Language, f.IncludeDuplicates}
@@ -48,7 +48,7 @@ func (d *Documents) List(ctx context.Context, f document.ListFilter, limit, offs
 	return out, total, rows.Err()
 }
 
-// Languages devuelve los idiomas que aparecen en el índice, ordenados.
+// Languages returns the languages that appear in the index, sorted.
 func (d *Documents) Languages(ctx context.Context) ([]string, error) {
 	rows, err := d.pool.Query(ctx, `SELECT DISTINCT language FROM documents WHERE language <> '' ORDER BY language`)
 	if err != nil {
@@ -66,7 +66,7 @@ func (d *Documents) Languages(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Counts devuelve cuántos documentos originales hay y cuántos son duplicados.
+// Counts returns how many original documents there are and how many are duplicates.
 func (d *Documents) Counts(ctx context.Context) (originals, duplicates int, err error) {
 	err = d.pool.QueryRow(ctx, `
 		SELECT COUNT(*) FILTER (WHERE duplicate_of = ''), COUNT(*) FILTER (WHERE duplicate_of <> '')
@@ -74,7 +74,7 @@ func (d *Documents) Counts(ctx context.Context) (originals, duplicates int, err 
 	return originals, duplicates, err
 }
 
-// Get devuelve la ficha de un documento, o document.ErrNotFound.
+// Get returns the record of a document, or document.ErrNotFound.
 func (d *Documents) Get(ctx context.Context, id string) (document.Summary, error) {
 	var s document.Summary
 	err := d.pool.QueryRow(ctx, `

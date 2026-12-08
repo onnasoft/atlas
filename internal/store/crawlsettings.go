@@ -10,18 +10,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Claves de crawl_settings: el intervalo global usa keyRevisitGlobal y cada dominio usa su propia clave.
+// crawl_settings keys: the global interval uses keyRevisitGlobal and each domain uses its own key.
 const (
 	keyRevisitGlobal = "revisit_interval"
 	keyRevisitHost   = "revisit_interval:"
 )
 
-// CrawlSettings guarda los ajustes del rastreador que se cambian desde el panel.
+// CrawlSettings stores the crawler settings that are changed from the admin panel.
 type CrawlSettings struct {
 	pool *pgxpool.Pool
 }
 
-// NewCrawlSettings crea el almacén de ajustes sobre la base del rastreo.
+// NewCrawlSettings creates the settings store on the crawl database.
 func NewCrawlSettings(pool *pgxpool.Pool) *CrawlSettings {
 	return &CrawlSettings{pool: pool}
 }
@@ -33,7 +33,7 @@ func claveRevisita(host string) string {
 	return keyRevisitHost + host
 }
 
-// RevisitInterval devuelve el intervalo guardado para host ("" es el global). Cero si no hay valor.
+// RevisitInterval returns the interval stored for host ("" is the global one). Zero if there is no value.
 func (s *CrawlSettings) RevisitInterval(ctx context.Context, host string) (time.Duration, error) {
 	var raw string
 	err := s.pool.QueryRow(ctx, `SELECT value FROM crawl_settings WHERE key = $1`, claveRevisita(host)).Scan(&raw)
@@ -46,8 +46,8 @@ func (s *CrawlSettings) RevisitInterval(ctx context.Context, host string) (time.
 	return time.ParseDuration(raw)
 }
 
-// SetRevisitInterval guarda el intervalo de host. Con d = 0 borra el valor: el dominio vuelve al global.
-// Las revisitas ya programadas conservan su fecha; las siguientes usan el nuevo valor.
+// SetRevisitInterval stores the interval for host. With d = 0 it deletes the value: the domain goes back to the global one.
+// Revisits already scheduled keep their date; the next ones use the new value.
 func (s *CrawlSettings) SetRevisitInterval(ctx context.Context, host string, d time.Duration) error {
 	if d == 0 {
 		_, err := s.pool.Exec(ctx, `DELETE FROM crawl_settings WHERE key = $1`, claveRevisita(host))
@@ -60,7 +60,7 @@ func (s *CrawlSettings) SetRevisitInterval(ctx context.Context, host string, d t
 	return err
 }
 
-// ListHostRevisits devuelve los intervalos propios de cada dominio, por host.
+// ListHostRevisits returns the specific interval of each domain, by host.
 func (s *CrawlSettings) ListHostRevisits(ctx context.Context) (map[string]time.Duration, error) {
 	rows, err := s.pool.Query(ctx, `SELECT key, value FROM crawl_settings WHERE starts_with(key, $1)`, keyRevisitHost)
 	if err != nil {

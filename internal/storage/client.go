@@ -1,4 +1,4 @@
-// Package storage es el cliente HTTP del servicio atlas-storage (Cloudflare Workers: D1 + Vectorize).
+// Package storage is the HTTP client of the atlas-storage service (Cloudflare Workers: D1 + Vectorize).
 package storage
 
 import (
@@ -16,10 +16,10 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// ErrNotFound indica que el documento no existe en el servicio.
-var ErrNotFound = errors.New("documento no encontrado")
+// ErrNotFound reports that the document does not exist in the service.
+var ErrNotFound = errors.New("document not found")
 
-// Document es un documento completo guardado en el servicio.
+// Document is a complete document stored in the service.
 type Document struct {
 	ID        string         `json:"id"`
 	URL       string         `json:"url"`
@@ -30,8 +30,8 @@ type Document struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 }
 
-// DocumentInput es lo que se envía para crear o actualizar un documento. La identidad es la URL.
-// Chunks, si no es nil, reemplaza los fragmentos guardados; nil los deja como están.
+// DocumentInput is what is sent to create or update a document. Its identity is the URL.
+// Chunks, if not nil, replaces the stored chunks; nil leaves them as they are.
 type DocumentInput struct {
 	URL         string         `json:"url"`
 	Title       string         `json:"title,omitempty"`
@@ -40,11 +40,11 @@ type DocumentInput struct {
 	Version     int            `json:"version,omitempty"`
 	ContentHash string         `json:"content_hash,omitempty"`
 	DuplicateOf string         `json:"duplicate_of,omitempty"`
-	Language    string         `json:"language,omitempty"` // subetiqueta principal: "es", "en"
+	Language    string         `json:"language,omitempty"` // primary subtag: "es", "en"
 	Chunks      []ChunkInput   `json:"chunks"`
 }
 
-// ChunkInput es un fragmento de un documento. El ID lo calcula Atlas y es estable.
+// ChunkInput is a chunk of a document. Atlas computes the ID and it is stable.
 type ChunkInput struct {
 	ID      string `json:"id"`
 	Ordinal int    `json:"ordinal"`
@@ -53,20 +53,20 @@ type ChunkInput struct {
 	Hash    string `json:"hash"`
 }
 
-// Provider es el contrato que cumple cualquier almacenamiento de Atlas: indexar, recuperar, borrar y buscar.
-// Atlas no depende de Cloudflare fuera de este paquete; otra implementación cumple la misma interfaz.
-// El almacenamiento genera sus propios vectores con su modelo; Atlas no conoce el modelo.
+// Provider is the contract every Atlas storage fulfills: index, retrieve, delete and search.
+// Atlas does not depend on Cloudflare outside this package; another implementation fulfills the same interface.
+// The storage generates its own vectors with its model; Atlas does not know the model.
 type Provider interface {
 	PutDocument(ctx context.Context, in DocumentInput) (PutResult, error)
 	GetDocument(ctx context.Context, id string) (Document, error)
 	DeleteDocument(ctx context.Context, id string) error
-	// Search busca por similitud semántica: el almacenamiento vectoriza la consulta.
+	// Search looks up by semantic similarity: the storage vectorizes the query.
 	Search(ctx context.Context, query string, limit int) ([]search.Hit, error)
-	// LexicalSearch busca por texto con ranking BM25, frases y filtros.
+	// LexicalSearch looks up by text with BM25 ranking, phrases and filters.
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 }
 
-// PutResult es la respuesta a PutDocument.
+// PutResult is the response to PutDocument.
 type PutResult struct {
 	ID        string    `json:"id"`
 	URL       string    `json:"url"`
@@ -74,24 +74,24 @@ type PutResult struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Client habla con el servicio atlas-storage. Es seguro para uso concurrente.
+// Client talks to the atlas-storage service. It is safe for concurrent use.
 type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
 }
 
-// APIError es un error devuelto por el servicio con su código HTTP.
+// APIError is an error returned by the service with its HTTP code.
 type APIError struct {
 	Status  int
 	Message string
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("atlas-storage respondió %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("atlas-storage responded %d: %s", e.Status, e.Message)
 }
 
-// New crea un cliente para baseURL (por ejemplo https://atlas-storage.example.workers.dev) con el token Bearer.
+// New creates a client for baseURL (for example https://atlas-storage.example.workers.dev) with the Bearer token.
 func New(baseURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
@@ -100,7 +100,7 @@ func New(baseURL, token string) *Client {
 	}
 }
 
-// Health comprueba que el servicio responde.
+// Health checks that the service responds.
 func (c *Client) Health(ctx context.Context) error {
 	var out struct {
 		Status string `json:"status"`
@@ -109,31 +109,31 @@ func (c *Client) Health(ctx context.Context) error {
 		return err
 	}
 	if out.Status != "ok" {
-		return fmt.Errorf("estado inesperado del servicio: %q", out.Status)
+		return fmt.Errorf("unexpected service status: %q", out.Status)
 	}
 	return nil
 }
 
-// PutDocument crea o actualiza el documento de in.URL.
+// PutDocument creates or updates the document for in.URL.
 func (c *Client) PutDocument(ctx context.Context, in DocumentInput) (PutResult, error) {
 	var out PutResult
 	err := c.do(ctx, http.MethodPut, "/v1/documents", in, &out)
 	return out, err
 }
 
-// GetDocument devuelve el documento con ese id, o ErrNotFound.
+// GetDocument returns the document with that id, or ErrNotFound.
 func (c *Client) GetDocument(ctx context.Context, id string) (Document, error) {
 	var out Document
 	err := c.do(ctx, http.MethodGet, "/v1/documents/"+id, nil, &out)
 	return out, err
 }
 
-// DeleteDocument borra el documento con ese id, o devuelve ErrNotFound.
+// DeleteDocument deletes the document with that id, or returns ErrNotFound.
 func (c *Client) DeleteDocument(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/documents/"+id, nil, nil)
 }
 
-// Search busca los documentos más parecidos a la consulta. limit va de 1 a 50.
+// Search finds the documents most similar to the query. limit goes from 1 to 50.
 func (c *Client) Search(ctx context.Context, query string, limit int) ([]search.Hit, error) {
 	var out struct {
 		Results []struct {
@@ -155,7 +155,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]search.
 	return hits, nil
 }
 
-// LexicalSearch consulta el índice de texto del servicio. Los filtros vacíos no se envían.
+// LexicalSearch queries the service's text index. Empty filters are not sent.
 func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page, error) {
 	body := map[string]any{"query": q.Text, "limit": q.Limit, "offset": q.Offset}
 	if q.Source != "" {
@@ -174,8 +174,8 @@ func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page
 	return out, nil
 }
 
-// HybridSearch combina la búsqueda de texto con la semántica (RRF). El servicio devuelve solo los
-// primeros q.Limit resultados, sin paginación ni total: Offset no se envía.
+// HybridSearch combines text search with semantic search (RRF). The service returns only the
+// first q.Limit results, with no pagination or total: Offset is not sent.
 func (c *Client) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
 	body := map[string]any{"query": q.Text, "limit": q.Limit}
 	if q.Source != "" {
@@ -219,7 +219,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("conectando con atlas-storage: %w", err)
+		return fmt.Errorf("connecting to atlas-storage: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -250,8 +250,8 @@ func apiError(resp *http.Response) error {
 	return &APIError{Status: resp.StatusCode, Message: msg}
 }
 
-// Put guarda un documento extraído en atlas-storage, con sus fragmentos. Implementa document.Sink.
-// La identidad del documento en el servicio es su URL canónica, igual que document.ID en Atlas.
+// Put stores an extracted document in atlas-storage, with its chunks. It implements document.Sink.
+// The document's identity in the service is its canonical URL, the same as document.ID in Atlas.
 func (c *Client) Put(ctx context.Context, doc document.Document) error {
 	meta := map[string]any{
 		"source": doc.Source,
@@ -272,13 +272,13 @@ func (c *Client) Put(ctx context.Context, doc document.Document) error {
 		Version:     doc.Version,
 		ContentHash: doc.ContentHash,
 		DuplicateOf: doc.DuplicateOf,
-		Chunks:      chunks, // siempre presente: una lista vacía borra los fragmentos anteriores
+		Chunks:      chunks, // always present: an empty list deletes the previous chunks
 	})
 	return err
 }
 
-// Delete borra el documento con ese id. Implementa document.Sink. Un documento que ya no existe
-// no es un error: el resultado final es el mismo.
+// Delete deletes the document with that id. It implements document.Sink. A document that no longer exists
+// is not an error: the final result is the same.
 func (c *Client) Delete(ctx context.Context, id string) error {
 	err := c.DeleteDocument(ctx, id)
 	if errors.Is(err, ErrNotFound) {

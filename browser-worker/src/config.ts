@@ -1,19 +1,19 @@
-// Configuración del worker. Todo viene de variables de entorno, con valores por defecto seguros.
+// Worker configuration. Everything comes from environment variables, with safe defaults.
 
 export interface Config {
-  natsURL: string;          // servidor NATS donde escucha el worker
-  subject: string;          // asunto de petición/respuesta; debe coincidir con crawler.browser.subject en Go
-  concurrency: number;      // páginas renderizadas a la vez
-  timeoutMs: number;        // tiempo máximo por página, incluida la espera en la cola
-  maxHTMLBytes: number;     // el HTML se trunca a este tamaño
-  maxRenders: number;       // después de tantas páginas el navegador se reinicia (evita fugas de memoria)
-  userAgent: string;        // se envía en cada página; mismo identificador que el rastreador
-  executablePath?: string;  // navegador Chrome/Chromium a usar; si falta, el de Playwright
-  proxy?: ProxyConfig;      // proxy explícito; si falta, se ignora el proxy del sistema
-  allowPrivate: boolean;    // SOLO para pruebas locales: permite hosts privados y de loopback
+  natsURL: string;          // NATS server the worker listens on
+  subject: string;          // request/reply subject; must match crawler.browser.subject in Go
+  concurrency: number;      // pages rendered at the same time
+  timeoutMs: number;        // maximum time per page, including the wait in the queue
+  maxHTMLBytes: number;     // the HTML is truncated to this size
+  maxRenders: number;       // after this many pages the browser restarts (avoids memory leaks)
+  userAgent: string;        // sent with every page; same identifier as the crawler
+  executablePath?: string;  // Chrome/Chromium browser to use; if missing, Playwright's
+  proxy?: ProxyConfig;      // explicit proxy; if missing, the system proxy is ignored
+  allowPrivate: boolean;    // FOR LOCAL TESTS ONLY: allows private and loopback hosts
 }
 
-// ProxyConfig es un proxy con credenciales opcionales. Las credenciales vienen solo del entorno y no se registran.
+// ProxyConfig is a proxy with optional credentials. Credentials come only from the environment and are never logged.
 export interface ProxyConfig {
   server: string;
   username?: string;
@@ -45,7 +45,7 @@ function intFrom(raw: string | undefined, def: number, min: number, max: number)
   if (raw === undefined || raw === "") return def;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < min || n > max) {
-    throw new Error(`valor inválido ${JSON.stringify(raw)}: debe ser un entero entre ${min} y ${max}`);
+    throw new Error(`invalid value ${JSON.stringify(raw)}: must be an integer between ${min} and ${max}`);
   }
   return n;
 }

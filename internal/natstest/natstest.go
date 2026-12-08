@@ -1,4 +1,4 @@
-// Package natstest levanta un servidor NATS con JetStream para las pruebas.
+// Package natstest starts a NATS server with JetStream for tests.
 package natstest
 
 import (
@@ -9,8 +9,8 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// Conn arranca un servidor NATS con JetStream en un puerto libre y devuelve un cliente conectado.
-// Ambos se cierran al terminar la prueba.
+// Conn starts a NATS server with JetStream on a free port and returns a connected client.
+// Both are closed when the test ends.
 func Conn(t testing.TB) *nats.Conn {
 	t.Helper()
 	s, err := natsserver.NewServer(&natsserver.Options{
@@ -25,7 +25,7 @@ func Conn(t testing.TB) *nats.Conn {
 	}
 	go s.Start()
 	if !s.ReadyForConnections(5 * time.Second) {
-		t.Fatal("el servidor NATS no arrancó")
+		t.Fatal("the NATS server did not start")
 	}
 	t.Cleanup(s.Shutdown)
 

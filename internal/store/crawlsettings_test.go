@@ -13,7 +13,7 @@ func TestCrawlSettingsGuardaElIntervaloDeRevisita(t *testing.T) {
 	s := store.NewCrawlSettings(storetest.Pool(t))
 
 	if d, err := s.RevisitInterval(ctx, ""); err != nil || d != 0 {
-		t.Fatalf("sin valor guardado debe dar cero: %v, %v", d, err)
+		t.Fatalf("without a stored value it must return zero: %v, %v", d, err)
 	}
 	if err := s.SetRevisitInterval(ctx, "", 72*time.Hour); err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestCrawlSettingsGuardaElIntervaloDeRevisita(t *testing.T) {
 	}
 	d, err := s.RevisitInterval(ctx, "")
 	if err != nil || d != 168*time.Hour {
-		t.Errorf("intervalo = %v, %v; quiero 168h (la última escritura)", d, err)
+		t.Errorf("interval = %v, %v; want 168h (the last write)", d, err)
 	}
 }
 
@@ -49,18 +49,18 @@ func TestForceRevisitSoloTocaLasPaginasTerminadas(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Errorf("afectó %d URLs; quiero 1 (solo las done)", n)
+		t.Errorf("affected %d URLs; want 1 (only the done ones)", n)
 	}
 
-	var nextVencida bool
+	var nextDue bool
 	var etag, lastMod string
 	if err := pool.QueryRow(ctx,
 		`SELECT next_run_at <= now(), etag, last_modified FROM crawl_urls WHERE url = $1`,
-		"https://ejemplo.test/hecha").Scan(&nextVencida, &etag, &lastMod); err != nil {
+		"https://ejemplo.test/hecha").Scan(&nextDue, &etag, &lastMod); err != nil {
 		t.Fatal(err)
 	}
-	if !nextVencida || etag != "" || lastMod != "" {
-		t.Errorf("la página terminada debe quedar vencida sin ETag: vencida=%v etag=%q lm=%q", nextVencida, etag, lastMod)
+	if !nextDue || etag != "" || lastMod != "" {
+		t.Errorf("the finished page must be due without ETag: due=%v etag=%q lm=%q", nextDue, etag, lastMod)
 	}
 
 	var pendienteFutura bool
@@ -70,7 +70,7 @@ func TestForceRevisitSoloTocaLasPaginasTerminadas(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !pendienteFutura {
-		t.Error("una URL pendiente no debe tocarse")
+		t.Error("a pending URL must not be touched")
 	}
 }
 
@@ -88,30 +88,30 @@ func TestCrawlSettingsIntervaloPorDominio(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d, _ := s.RevisitInterval(ctx, "onnasoft.us"); d != 6*time.Hour {
-		t.Errorf("dominio onnasoft.us = %v; quiero 6h", d)
+		t.Errorf("domain onnasoft.us = %v; want 6h", d)
 	}
-	if d, _ := s.RevisitInterval(ctx, "sin-propio.test"); d != 0 {
-		t.Errorf("un dominio sin valor propio debe dar cero: %v", d)
+	if d, _ := s.RevisitInterval(ctx, "no-own.test"); d != 0 {
+		t.Errorf("a domain without its own value must return zero: %v", d)
 	}
-	lista, err := s.ListHostRevisits(ctx)
+	list, err := s.ListHostRevisits(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(lista) != 2 || lista["onnasoft.us"] != 6*time.Hour || lista["example.com"] != 72*time.Hour {
-		t.Errorf("lista por dominio = %v; quiero solo los dos dominios con valor propio", lista)
+	if len(list) != 2 || list["onnasoft.us"] != 6*time.Hour || list["example.com"] != 72*time.Hour {
+		t.Errorf("per-domain list = %v; want only the two domains with their own value", list)
 	}
-	if _, ok := lista[""]; ok {
-		t.Error("el global no debe aparecer como dominio")
+	if _, ok := list[""]; ok {
+		t.Error("the global one must not appear as a domain")
 	}
 
-	// Con 0 se quita el valor propio y el dominio vuelve al global.
+	// With 0 the own value is removed and the domain goes back to the global one.
 	if err := s.SetRevisitInterval(ctx, "onnasoft.us", 0); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := s.RevisitInterval(ctx, "onnasoft.us"); d != 0 {
-		t.Errorf("tras borrar, el dominio debe quedar sin valor propio: %v", d)
+		t.Errorf("after deleting, the domain must have no own value: %v", d)
 	}
 	if d, _ := s.RevisitInterval(ctx, ""); d != 24*time.Hour {
-		t.Errorf("borrar un dominio no debe tocar el global: %v", d)
+		t.Errorf("deleting a domain must not touch the global one: %v", d)
 	}
 }

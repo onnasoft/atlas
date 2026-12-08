@@ -27,11 +27,11 @@ const (
 
 // RelevanceHandler serves the relevance judging page and its report.
 type RelevanceHandler struct {
-	Searcher relevance.Searcher // nil si el almacenamiento no está configurado
-	Store    relevance.Store    // nil si no hay base de datos
+	Searcher relevance.Searcher // nil if the storage is not configured
+	Store    relevance.Store    // nil if there is no database
 }
 
-// relevancePage son los datos de la página completa.
+// relevancePage is the data for the full page.
 type relevancePage struct {
 	pageData
 	Query   string
@@ -40,7 +40,7 @@ type relevancePage struct {
 	Rows    []judgmentRow
 }
 
-// judgmentRow es un resultado de la búsqueda con su nota actual. Grade es -1 si está sin juzgar.
+// judgmentRow is a search result with its current grade. Grade is -1 if it is unjudged.
 type judgmentRow struct {
 	Query      string
 	ChunkID    string
@@ -50,31 +50,31 @@ type judgmentRow struct {
 	Heading    string
 	Snippet    template.HTML
 	Grade      int
-	Botones    []botonGrado
+	Buttons    []gradeButton
 }
 
-// botonGrado es un botón de nota. Activo indica que es la nota actual.
-type botonGrado struct {
-	Valor    string
-	Etiqueta string
-	Clase    string
-	Activo   bool
+// gradeButton is a grade button. Active means it is the current grade.
+type gradeButton struct {
+	Value  string
+	Label  string
+	Class  string
+	Active bool
 }
 
-// reportePage son los datos del informe.
-type reportePage struct {
-	Notice    string
-	Resumen   relevance.Comparison
-	Consultas []relevance.QueryResult
+// reportPage is the data of the report.
+type reportPage struct {
+	Notice  string
+	Summary relevance.Comparison
+	Queries []relevance.QueryResult
 }
 
 const (
-	claseBoton       = "inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-medium ring-1 transition"
-	claseBotonInact  = "text-slate-600 ring-slate-300 hover:bg-slate-50"
-	claseBotonActivo = "bg-sky-600 text-white ring-sky-600"
+	buttonClass  = "inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-medium ring-1 transition"
+	buttonIdle   = "text-slate-600 ring-slate-300 hover:bg-slate-50"
+	buttonActive = "bg-sky-600 text-white ring-sky-600"
 )
 
-// Page muestra la pantalla. Con q, ejecuta la búsqueda y muestra los resultados para juzgarlos.
+// Page shows the screen. With q, it runs the search and shows the results to judge.
 func (h *RelevanceHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := relevancePage{
@@ -93,7 +93,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 	default:
 		data.Enabled = true
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
-			rows, err := h.resultados(c.Request.Context(), data.Query)
+			rows, err := h.results(c.Request.Context(), data.Query)
 			if err != nil {
 				logger.Default.With("error", err.Error()).Error("search for judging failed")
 				data.Notice = "Storage did not respond to the search."
@@ -104,7 +104,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 	renderHTML(c, http.StatusOK, "relevance", data)
 }
 
-// Judge guarda la nota de un resultado. Responde solo con el formulario de esa fila, que sustituye al anterior.
+// Judge stores the grade of a result. It replies only with the form of that row, which replaces the previous one.
 func (h *RelevanceHandler) Judge(c *gin.Context) {
 	if h.Store == nil {
 		c.String(http.StatusServiceUnavailable, msgRelevanceNoDB)
@@ -122,12 +122,12 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 		return
 	}
 
-	grado := c.PostForm("grade")
+	grade := c.PostForm("grade")
 	var err error
 	actual := -1
-	switch grado {
+	switch grade {
 	case "0", "1", "2":
-		j.Grade, _ = strconv.Atoi(grado)
+		j.Grade, _ = strconv.Atoi(grade)
 		actual = j.Grade
 		err = h.Store.Set(c.Request.Context(), j)
 	case "clear":
@@ -143,29 +143,29 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 	}
 
 	fila := judgmentRow{Query: j.Query, ChunkID: j.ChunkID, DocumentID: j.DocumentID, URL: j.URL, Grade: actual}
-	fila.Botones = botones(actual)
+	fila.Buttons = buttons(actual)
 	renderPartialHTML(c, "relevance", "relevance_judge", fila)
 }
 
-// Report calcula el informe sobre todas las consultas juzgadas.
+// Report computes the report over all the judged queries.
 func (h *RelevanceHandler) Report(c *gin.Context) {
 	if h.Searcher == nil || h.Store == nil {
-		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: msgRelevanceNoSearch})
+		renderPartialHTML(c, "relevance", "relevance_report", reportPage{Notice: msgRelevanceNoSearch})
 		return
 	}
-	resultados, comparacion, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
+	results, comparison, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("could not compute the relevance report")
-		renderPartialHTML(c, "relevance", "relevance_report", reportePage{Notice: "Could not compute the report. Check that storage is responding."})
+		renderPartialHTML(c, "relevance", "relevance_report", reportPage{Notice: "Could not compute the report. Check that storage is responding."})
 		return
 	}
-	renderPartialHTML(c, "relevance", "relevance_report", reportePage{Resumen: comparacion, Consultas: resultados})
+	renderPartialHTML(c, "relevance", "relevance_report", reportPage{Summary: comparison, Queries: results})
 }
 
-// resultados junta los primeros resultados de la búsqueda léxica y de la híbrida, sin repetir fragmentos,
-// y une cada uno con la nota que ya tiene. El orden es por id de fragmento, no por puntaje ni por modo,
-// para que quien juzga no vea de dónde viene cada resultado.
-func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgmentRow, error) {
+// results gathers the first results of the lexical and of the hybrid search, without repeating chunks,
+// and joins each one with the grade it already has. The order is by chunk id, not by score or by mode,
+// so that whoever judges does not see where each result comes from.
+func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow, error) {
 	lexico, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK})
 	if err != nil {
 		return nil, err
@@ -193,39 +193,39 @@ func (h *RelevanceHandler) resultados(ctx context.Context, q string) ([]judgment
 
 	rows := make([]judgmentRow, 0, len(hits))
 	for _, hit := range hits {
-		grado := -1
+		grade := -1
 		if g, ok := notas[hit.ChunkID]; ok {
-			grado = g
+			grade = g
 		}
 		rows = append(rows, judgmentRow{
 			Query: q, ChunkID: hit.ChunkID, DocumentID: hit.DocumentID, URL: hit.URL,
-			Title: hit.Title, Heading: hit.Heading, Snippet: resaltar(hit.Snippet),
-			Grade: grado, Botones: botones(grado),
+			Title: hit.Title, Heading: hit.Heading, Snippet: highlight(hit.Snippet),
+			Grade: grade, Buttons: buttons(grade),
 		})
 	}
 	return rows, nil
 }
 
-// botones marca el botón de la nota actual. grado -1 significa sin juzgar.
-func botones(grado int) []botonGrado {
-	opciones := []struct{ valor, etiqueta string }{
+// buttons marks the button of the current grade. grade -1 means unjudged.
+func buttons(grade int) []gradeButton {
+	options := []struct{ value, label string }{
 		{"0", "Not relevant"}, {"1", "Relevant"}, {"2", "Highly relevant"}, {"clear", "Unjudged"},
 	}
-	out := make([]botonGrado, 0, len(opciones))
-	for _, o := range opciones {
-		activo := (o.valor == "clear" && grado < 0) || o.valor == strconv.Itoa(grado)
-		clase := claseBotonInact
-		if activo {
-			clase = claseBotonActivo
+	out := make([]gradeButton, 0, len(options))
+	for _, o := range options {
+		active := (o.value == "clear" && grade < 0) || o.value == strconv.Itoa(grade)
+		class := buttonIdle
+		if active {
+			class = buttonActive
 		}
-		out = append(out, botonGrado{Valor: o.valor, Etiqueta: o.etiqueta, Clase: claseBoton + " " + clase, Activo: activo})
+		out = append(out, gradeButton{Value: o.value, Label: o.label, Class: buttonClass + " " + class, Active: active})
 	}
 	return out
 }
 
-// resaltar escapa el fragmento y devuelve solo sus marcas <mark>. El texto de las páginas rastreadas
-// nunca se interpreta como HTML.
-func resaltar(s string) template.HTML {
+// highlight escapes the chunk and returns only its <mark> tags. The text of the crawled pages
+// is never interpreted as HTML.
+func highlight(s string) template.HTML {
 	e := html.EscapeString(s)
 	e = strings.ReplaceAll(e, "&lt;mark&gt;", "<mark>")
 	e = strings.ReplaceAll(e, "&lt;/mark&gt;", "</mark>")

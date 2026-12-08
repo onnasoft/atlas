@@ -16,13 +16,13 @@ func TestDecodeSinArchivoUsaDefectos(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Addr != ":8080" || cfg.LogFormat != "text" || cfg.NATSURL != "nats://127.0.0.1:4222" {
-		t.Errorf("defectos del servidor: %+v", cfg)
+		t.Errorf("server defaults: %+v", cfg)
 	}
 	if cfg.Crawl.Workers != 4 || cfg.Crawl.MaxDepth != 3 || cfg.Crawl.DelayPerHost != time.Second {
-		t.Errorf("defectos del rastreador: %+v", cfg.Crawl)
+		t.Errorf("crawler defaults: %+v", cfg.Crawl)
 	}
 	if cfg.CrawlEnabled || cfg.StorageURL != "" {
-		t.Error("el rastreador y el almacenamiento deben estar desactivados por defecto")
+		t.Error("the crawler and the storage must be disabled by default")
 	}
 }
 
@@ -47,7 +47,7 @@ database:
 		t.Fatal(err)
 	}
 	if cfg.Addr != ":9090" || !cfg.CookieSecure || cfg.Admin.Username != "admin@example.com" {
-		t.Errorf("servidor/admin: %+v", cfg)
+		t.Errorf("server/admin: %+v", cfg)
 	}
 	if cfg.NATSURL != "nats://nats.internal:4222" || !cfg.CrawlEnabled {
 		t.Errorf("nats/crawler: %+v", cfg)
@@ -55,9 +55,9 @@ database:
 	if cfg.Crawl.MaxDepth != 5 || cfg.Crawl.Workers != 8 || cfg.Crawl.DelayPerHost != 500*time.Millisecond {
 		t.Errorf("crawl: %+v", cfg.Crawl)
 	}
-	// Las claves omitidas conservan su valor por defecto.
+	// Omitted keys keep their default value.
 	if cfg.Crawl.MaxPagesPerHost != 1000 {
-		t.Errorf("max_pages_per_host = %d, quiero 1000", cfg.Crawl.MaxPagesPerHost)
+		t.Errorf("max_pages_per_host = %d, want 1000", cfg.Crawl.MaxPagesPerHost)
 	}
 }
 
@@ -83,12 +83,12 @@ admin:
 		t.Errorf("token = %q", cfg.StorageToken)
 	}
 	if cfg.Admin.PasswordHash != hash {
-		t.Error("el hash debe llegar intacto")
+		t.Error("the hash must arrive intact")
 	}
 }
 
 func TestDecodeHashLiteralConSignoDolar(t *testing.T) {
-	// Un hash escrito directamente en el YAML contiene "$" pero no ${...}: debe conservarse.
+	// A hash written directly in the YAML contains "$" but not ${...}: it must be kept.
 	hash, _ := auth.HashPassword("clave")
 	cfg, err := decode([]byte("admin:\n  password_hash: '" + hash + "'\n"))
 	if err != nil {
@@ -105,20 +105,20 @@ func TestDecodePasswordEnClaroSeHashea(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !auth.VerifyPassword(cfg.Admin.PasswordHash, "clave-de-prueba") {
-		t.Error("admin.password debe quedar hasheado")
+		t.Error("admin.password must end up hashed")
 	}
 }
 
 func TestDecodeValidaciones(t *testing.T) {
 	casos := map[string]string{
-		"storage sin token": "storage:\n  url: https://x.workers.dev\n",
-		"delay inválido":    "crawler:\n  delay: rapido\n",
-		"workers negativos": "crawler:\n  workers: -1\n",
-		"yaml mal formado":  "server: [sin cerrar\n",
+		"storage without token": "storage:\n  url: https://x.workers.dev\n",
+		"invalid delay":         "crawler:\n  delay: rapido\n",
+		"workers negativos":     "crawler:\n  workers: -1\n",
+		"malformed yaml":        "server: [unclosed\n",
 	}
 	for nombre, yml := range casos {
 		if _, err := decode([]byte(yml)); err == nil {
-			t.Errorf("%s: debía fallar", nombre)
+			t.Errorf("%s: should have failed", nombre)
 		}
 	}
 }
@@ -127,7 +127,7 @@ func TestLoadArchivoExplicitoInexistenteFalla(t *testing.T) {
 	t.Setenv("ATLAS_ENV_FILE", filepath.Join(t.TempDir(), "no-env"))
 	t.Setenv("ATLAS_CONFIG", filepath.Join(t.TempDir(), "no-existe.yaml"))
 	if _, err := Load(); err == nil {
-		t.Error("una ruta de ATLAS_CONFIG inexistente debe fallar")
+		t.Error("a non-existent ATLAS_CONFIG path must fail")
 	}
 }
 
@@ -157,7 +157,7 @@ func TestLoadLeeArchivoYVariablesDeDotEnv(t *testing.T) {
 
 func TestDecodeRastreadorRequiereBaseDeDatos(t *testing.T) {
 	if _, err := decode([]byte("crawler:\n  enabled: true\n")); err == nil {
-		t.Error("crawler.enabled sin database.url debe fallar")
+		t.Error("crawler.enabled without database.url must fail")
 	}
 	cfg, err := decode([]byte("crawler:\n  enabled: true\ndatabase:\n  url: postgres://x@h/db\n"))
 	if err != nil {

@@ -8,8 +8,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-// ExtractLinks devuelve los enlaces <a href> de un documento HTML, resueltos contra base.
-// Respeta <base href>. Las URLs devueltas todavía no están normalizadas ni filtradas.
+// ExtractLinks returns the <a href> links of an HTML document, resolved against base.
+// It honors <base href>. The returned URLs are not normalized or filtered yet.
 func ExtractLinks(base *url.URL, body io.Reader) []string {
 	var links []string
 	current := base

@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// newApp arma el router completo con las mismas rutas que la aplicación real.
+// newApp builds the full router with the same routes as the real application.
 func newApp(t *testing.T, creds auth.Credentials, secure bool) *gin.Engine {
 	t.Helper()
 	svc, err := auth.NewService(creds)
@@ -79,7 +79,7 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-// openLogin visita /login como un navegador: obtiene la cookie de sesión y el token CSRF de la página.
+// openLogin visits /login like a browser: it gets the session cookie and the page's CSRF token.
 func openLogin(t *testing.T, r *gin.Engine) (*http.Cookie, string) {
 	t.Helper()
 	rec := send(r, http.MethodGet, "/login", nil, nil, nil)
@@ -88,11 +88,11 @@ func openLogin(t *testing.T, r *gin.Engine) (*http.Cookie, string) {
 	}
 	cookie := sessionCookie(rec)
 	if cookie == nil {
-		t.Fatal("GET /login debe crear la cookie de sesión")
+		t.Fatal("GET /login must create the session cookie")
 	}
 	m := csrfMeta.FindStringSubmatch(rec.Body.String())
 	if m == nil {
-		t.Fatal("la página de login no incluye el token CSRF")
+		t.Fatal("the login page does not include the CSRF token")
 	}
 	return cookie, m[1]
 }
@@ -115,25 +115,25 @@ func TestLoginPageHasSecurityAttributes(t *testing.T) {
 
 	c := sessionCookie(rec)
 	if c == nil {
-		t.Fatal("falta la cookie de sesión")
+		t.Fatal("the session cookie is missing")
 	}
 	if !c.HttpOnly {
-		t.Error("la cookie debe ser HttpOnly")
+		t.Error("the cookie must be HttpOnly")
 	}
 	if c.SameSite != http.SameSiteLaxMode {
-		t.Errorf("SameSite = %v, quería Lax", c.SameSite)
+		t.Errorf("SameSite = %v, want Lax", c.SameSite)
 	}
 	if c.Secure {
-		t.Error("sin ATLAS_COOKIE_SECURE la cookie no debe ser Secure")
+		t.Error("without ATLAS_COOKIE_SECURE the cookie must not be Secure")
 	}
 	if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
-		t.Errorf("X-Frame-Options = %q, quería DENY", got)
+		t.Errorf("X-Frame-Options = %q, want DENY", got)
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
-		t.Errorf("CSP = %q, falta frame-ancestors", csp)
+		t.Errorf("CSP = %q, missing frame-ancestors", csp)
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-		t.Errorf("Cache-Control = %q, quería no-store", got)
+		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestSecureCookieWhenConfigured(t *testing.T) {
 
 	c := sessionCookie(rec)
 	if c == nil || !c.Secure {
-		t.Fatal("con ATLAS_COOKIE_SECURE=true la cookie debe ser Secure")
+		t.Fatal("with ATLAS_COOKIE_SECURE=true the cookie must be Secure")
 	}
 }
 
@@ -154,22 +154,22 @@ func TestSuccessfulLoginGrantsDashboard(t *testing.T) {
 
 	rec := postLogin(r, cookie, csrf, testUser, testPass, true)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /login: status %d, quería 200", rec.Code)
+		t.Fatalf("POST /login: status %d, want 200", rec.Code)
 	}
 	if got := rec.Header().Get("HX-Redirect"); got != "/admin" {
-		t.Errorf("HX-Redirect = %q, quería /admin", got)
+		t.Errorf("HX-Redirect = %q, want /admin", got)
 	}
 	newCookie := sessionCookie(rec)
 	if newCookie == nil || newCookie.Value == cookie.Value {
-		t.Fatal("el login debe emitir una cookie nueva (session fixation)")
+		t.Fatal("login must issue a new cookie (session fixation)")
 	}
 
 	admin := send(r, http.MethodGet, "/admin", nil, nil, newCookie)
 	if admin.Code != http.StatusOK {
-		t.Fatalf("GET /admin autenticado: status %d, quería 200", admin.Code)
+		t.Fatalf("GET /admin autenticado: status %d, want 200", admin.Code)
 	}
 	if !strings.Contains(admin.Body.String(), "Welcome, "+testUser) {
-		t.Error("el dashboard debe mostrar el usuario autenticado")
+		t.Error("the dashboard must show the authenticated user")
 	}
 }
 
@@ -179,10 +179,10 @@ func TestLoginWithoutJavaScriptRedirects(t *testing.T) {
 
 	rec := postLogin(r, cookie, csrf, testUser, testPass, false)
 	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status %d, quería 303", rec.Code)
+		t.Fatalf("status %d, want 303", rec.Code)
 	}
 	if loc := rec.Header().Get("Location"); loc != "/admin" {
-		t.Errorf("Location = %q, quería /admin", loc)
+		t.Errorf("Location = %q, want /admin", loc)
 	}
 }
 
@@ -190,24 +190,24 @@ func TestInvalidCredentialsAreIndistinguishable(t *testing.T) {
 	r := defaultApp(t)
 
 	cookie, csrf := openLogin(t, r)
-	wrongPass := postLogin(r, cookie, csrf, testUser, "contraseña-mala", true)
+	wrongPass := postLogin(r, cookie, csrf, testUser, "wrong-password", true)
 
 	cookie, csrf = openLogin(t, r)
 	unknownUser := postLogin(r, cookie, csrf, "nadie@example.com", testPass, true)
 
-	for name, rec := range map[string]*httptest.ResponseRecorder{"contraseña mala": wrongPass, "usuario desconocido": unknownUser} {
+	for name, rec := range map[string]*httptest.ResponseRecorder{"wrong password": wrongPass, "unknown user": unknownUser} {
 		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s: status %d, quería 401", name, rec.Code)
+			t.Errorf("%s: status %d, want 401", name, rec.Code)
 		}
 		if !strings.Contains(rec.Body.String(), "Incorrect username or password.") {
-			t.Errorf("%s: falta el mensaje de error", name)
+			t.Errorf("%s: the error message is missing", name)
 		}
 		if rec.Header().Get("HX-Redirect") != "" {
-			t.Errorf("%s: un fallo no debe redirigir", name)
+			t.Errorf("%s: a failure must not redirect", name)
 		}
 	}
 	if wrongPass.Body.String() != unknownUser.Body.String() {
-		t.Error("las respuestas de error deben ser idénticas para no revelar si el usuario existe")
+		t.Error("error responses must be identical so they do not reveal whether the user exists")
 	}
 }
 
@@ -215,11 +215,11 @@ func TestFailedLoginDoesNotAuthenticate(t *testing.T) {
 	r := defaultApp(t)
 	cookie, csrf := openLogin(t, r)
 
-	postLogin(r, cookie, csrf, testUser, "mal", true)
+	postLogin(r, cookie, csrf, testUser, "bad", true)
 
 	admin := send(r, http.MethodGet, "/admin", nil, nil, cookie)
 	if admin.Code != http.StatusSeeOther || admin.Header().Get("Location") != "/login" {
-		t.Errorf("tras un login fallido /admin debe redirigir a /login, obtuvo %d", admin.Code)
+		t.Errorf("after a failed login /admin must redirect to /login, got %d", admin.Code)
 	}
 }
 
@@ -229,12 +229,12 @@ func TestLoginWithoutAdminConfiguredFails(t *testing.T) {
 
 	rec := postLogin(r, cookie, csrf, "", "", true)
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("campos vacíos: status %d, quería 422", rec.Code)
+		t.Fatalf("empty fields: status %d, want 422", rec.Code)
 	}
 
 	rec = postLogin(r, cookie, csrf, testUser, testPass, true)
 	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("sin administrador configurado: status %d, quería 401", rec.Code)
+		t.Errorf("no administrator configured: status %d, want 401", rec.Code)
 	}
 }
 
@@ -243,12 +243,12 @@ func TestProtectedRouteRequiresSession(t *testing.T) {
 
 	rec := send(r, http.MethodGet, "/admin", nil, nil, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-		t.Errorf("sin sesión: status %d, Location %q; quería 303 a /login", rec.Code, rec.Header().Get("Location"))
+		t.Errorf("no session: status %d, Location %q; want 303 to /login", rec.Code, rec.Header().Get("Location"))
 	}
 
 	rec = send(r, http.MethodGet, "/admin", nil, map[string]string{"HX-Request": "true"}, nil)
 	if rec.Header().Get("HX-Redirect") != "/login" {
-		t.Errorf("petición HTMX sin sesión: HX-Redirect = %q, quería /login", rec.Header().Get("HX-Redirect"))
+		t.Errorf("HTMX request without session: HX-Redirect = %q, want /login", rec.Header().Get("HX-Redirect"))
 	}
 }
 
@@ -258,7 +258,7 @@ func TestAnonymousSessionCannotAccessDashboard(t *testing.T) {
 
 	rec := send(r, http.MethodGet, "/admin", nil, nil, cookie)
 	if rec.Code != http.StatusSeeOther {
-		t.Errorf("sesión anónima: status %d, quería 303", rec.Code)
+		t.Errorf("anonymous session: status %d, want 303", rec.Code)
 	}
 }
 
@@ -267,26 +267,26 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 	cookie, csrf := openLogin(t, r)
 	authCookie := sessionCookie(postLogin(r, cookie, csrf, testUser, testPass, true))
 
-	// Obtiene el token CSRF de la sesión autenticada desde el dashboard.
+	// Gets the CSRF token of the authenticated session from the dashboard.
 	page := send(r, http.MethodGet, "/admin", nil, nil, authCookie)
 	m := csrfMeta.FindStringSubmatch(page.Body.String())
 	if m == nil {
-		t.Fatal("el dashboard no incluye el token CSRF")
+		t.Fatal("the dashboard does not include the CSRF token")
 	}
 
 	out := send(r, http.MethodPost, "/logout", url.Values{"csrf_token": {m[1]}}, nil, authCookie)
 	if out.Code != http.StatusSeeOther || out.Header().Get("Location") != "/login" {
-		t.Fatalf("POST /logout: status %d, quería 303 a /login", out.Code)
+		t.Fatalf("POST /logout: status %d, want 303 a /login", out.Code)
 	}
 	cleared := sessionCookie(out)
 	if cleared == nil || cleared.MaxAge >= 0 {
-		t.Error("el logout debe borrar la cookie de sesión")
+		t.Error("logout must delete the session cookie")
 	}
 
-	// El token viejo ya no debe servir, aunque el cliente lo siga enviando.
+	// The old token must no longer work, even if the client keeps sending it.
 	again := send(r, http.MethodGet, "/admin", nil, nil, authCookie)
 	if again.Code != http.StatusSeeOther || again.Header().Get("Location") != "/login" {
-		t.Errorf("tras logout /admin debe redirigir a /login, obtuvo %d", again.Code)
+		t.Errorf("after logout /admin must redirect to /login, got %d", again.Code)
 	}
 }
 
@@ -296,13 +296,13 @@ func TestSessionFixationIsPrevented(t *testing.T) {
 
 	rec := postLogin(r, preLogin, csrf, testUser, testPass, true)
 	if sessionCookie(rec) == nil {
-		t.Fatal("el login debe emitir una cookie nueva")
+		t.Fatal("login must issue a new cookie")
 	}
 
-	// La cookie que tenía el atacante antes del login no debe dar acceso al panel.
+	// The cookie the attacker had before login must not grant access to the panel.
 	admin := send(r, http.MethodGet, "/admin", nil, nil, preLogin)
 	if admin.Code != http.StatusSeeOther {
-		t.Errorf("la cookie previa al login no debe autenticar: status %d", admin.Code)
+		t.Errorf("the cookie from before login must not authenticate: status %d", admin.Code)
 	}
 }
 
@@ -313,15 +313,15 @@ func TestCSRFBlocksStateChangesWithoutValidToken(t *testing.T) {
 
 	// Sin token.
 	if rec := send(r, http.MethodPost, "/logout", url.Values{}, nil, authCookie); rec.Code != http.StatusForbidden {
-		t.Errorf("logout sin token CSRF: status %d, quería 403", rec.Code)
+		t.Errorf("logout without CSRF token: status %d, want 403", rec.Code)
 	}
 	// Con token incorrecto.
 	if rec := send(r, http.MethodPost, "/logout", url.Values{"csrf_token": {"falso"}}, nil, authCookie); rec.Code != http.StatusForbidden {
-		t.Errorf("logout con token falso: status %d, quería 403", rec.Code)
+		t.Errorf("logout with a fake token: status %d, want 403", rec.Code)
 	}
-	// La sesión sigue viva: los intentos fallidos no la cierran.
+	// The session is still alive: failed attempts do not close it.
 	if rec := send(r, http.MethodGet, "/admin", nil, nil, authCookie); rec.Code != http.StatusOK {
-		t.Errorf("tras intentos CSRF fallidos la sesión debe seguir activa: status %d", rec.Code)
+		t.Errorf("after failed CSRF attempts the session must stay active: status %d", rec.Code)
 	}
 }
 
@@ -335,22 +335,22 @@ func TestCSRFHeaderIsAcceptedForHTMX(t *testing.T) {
 
 	rec := send(r, http.MethodPost, "/logout", url.Values{}, map[string]string{"X-CSRF-Token": token}, authCookie)
 	if rec.Code != http.StatusSeeOther {
-		t.Errorf("logout con cabecera X-CSRF-Token válida: status %d, quería 303", rec.Code)
+		t.Errorf("logout with a valid X-CSRF-Token header: status %d, want 303", rec.Code)
 	}
 }
 
 func TestLoginRequiresCSRFFromSameSession(t *testing.T) {
 	r := defaultApp(t)
 	cookieA, _ := openLogin(t, r)
-	_, csrfB := openLogin(t, r) // token de otra sesión
+	_, csrfB := openLogin(t, r) // token from another session
 
-	// Un sitio externo no conoce el token de la sesión de la víctima: con el token ajeno no hay login.
+	// An external site does not know the victim's session token: with someone else's token there is no login.
 	rec := postLogin(r, cookieA, csrfB, testUser, testPass, true)
 	if rec.Code != http.StatusForbidden {
-		t.Errorf("token CSRF de otra sesión: status %d, quería 403", rec.Code)
+		t.Errorf("CSRF token from another session: status %d, want 403", rec.Code)
 	}
 	if rec.Header().Get("HX-Redirect") == "/admin" {
-		t.Error("no debe iniciar sesión con un token CSRF ajeno")
+		t.Error("must not sign in with a foreign CSRF token")
 	}
 }
 
@@ -360,10 +360,10 @@ func TestLoginWithoutSessionCookieIsRejected(t *testing.T) {
 
 	rec := postLogin(r, nil, csrf, testUser, testPass, true)
 	if rec.Header().Get("HX-Redirect") != "/login" {
-		t.Errorf("POST /login sin cookie: HX-Redirect = %q, quería /login", rec.Header().Get("HX-Redirect"))
+		t.Errorf("POST /login without cookie: HX-Redirect = %q, want /login", rec.Header().Get("HX-Redirect"))
 	}
 	if sessionCookie(rec) != nil {
-		t.Error("sin sesión previa no debe emitirse una cookie autenticada")
+		t.Error("without a previous session an authenticated cookie must not be issued")
 	}
 }
 
@@ -371,7 +371,7 @@ func TestPublicRoutesDoNotRequireSession(t *testing.T) {
 	r := defaultApp(t)
 	for _, path := range []string{"/", "/health", "/api/v1/status"} {
 		if rec := send(r, http.MethodGet, path, nil, nil, nil); rec.Code != http.StatusOK {
-			t.Errorf("GET %s: status %d, quería 200", path, rec.Code)
+			t.Errorf("GET %s: status %d, want 200", path, rec.Code)
 		}
 	}
 }

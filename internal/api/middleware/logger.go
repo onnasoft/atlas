@@ -9,8 +9,8 @@ import (
 	"github.com/onnasoft/atlas/internal/logger"
 )
 
-// RequestLogger registra cada petición HTTP con método, ruta, estado, latencia e IP del cliente.
-// Los 5xx se registran como error y los 4xx como warning.
+// RequestLogger logs each HTTP request with method, path, status, latency and client IP.
+// 5xx are logged as errors and 4xx as warnings.
 func RequestLogger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()

@@ -15,15 +15,15 @@ type Documents struct {
 	pool *pgxpool.Pool
 }
 
-// NewDocuments crea el índice de documentos sobre un pool ya migrado con Open.
+// NewDocuments creates the document index on a pool already migrated with Open.
 func NewDocuments(pool *pgxpool.Pool) *Documents {
 	return &Documents{pool: pool}
 }
 
 var _ document.Index = (*Documents)(nil)
 
-// Lookup decide la versión del documento sin escribir nada. Un documento es nuevo si no existe, cambia
-// de versión si su hash cambió y es duplicado si otro documento tiene el mismo hash.
+// Lookup decides the document's version without writing anything. A document is new if it does not exist, changes
+// version if its hash changed, and is a duplicate if another document has the same hash.
 func (d *Documents) Lookup(ctx context.Context, doc document.Document) (document.Record, error) {
 	var version int
 	var hash string
@@ -42,8 +42,8 @@ func (d *Documents) Lookup(ctx context.Context, doc document.Document) (document
 		rec = document.Record{Version: version}
 	}
 
-	// Solo es duplicado de un documento creado antes que él. Si el documento ya existe, es original
-	// cuando es el más antiguo del grupo; así un original vuelto a rastrear nunca apunta a su propio duplicado.
+	// It is only a duplicate of a document created before it. If the document already exists, it is the original
+	// when it is the oldest of the group; so an original crawled again never points to its own duplicate.
 	var dup string
 	err = d.pool.QueryRow(ctx, `
 		SELECT o.id FROM documents o
@@ -62,7 +62,7 @@ func (d *Documents) Lookup(ctx context.Context, doc document.Document) (document
 	return rec, nil
 }
 
-// Commit guarda la versión confirmada del documento. Es idempotente: repetirla deja el mismo estado.
+// Commit stores the committed version of the document. It is idempotent: repeating it leaves the same state.
 func (d *Documents) Commit(ctx context.Context, doc document.Document, rec document.Record) error {
 	_, err := d.pool.Exec(ctx, `
 		INSERT INTO documents (id, url, content_hash, version, duplicate_of, chunk_count, title, language, created_at, updated_at)
@@ -80,7 +80,7 @@ func (d *Documents) Commit(ctx context.Context, doc document.Document, rec docum
 	return err
 }
 
-// Find devuelve los IDs de los documentos descargados desde esa URL.
+// Find returns the IDs of the documents downloaded from that URL.
 func (d *Documents) Find(ctx context.Context, url string) ([]string, error) {
 	rows, err := d.pool.Query(ctx, `SELECT id FROM documents WHERE url = $1`, url)
 	if err != nil {
@@ -98,14 +98,14 @@ func (d *Documents) Find(ctx context.Context, url string) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// Remove borra el documento del índice y deja de marcar como duplicados a los que apuntaban a él.
-// Los duplicados no se enviaron al almacenamiento, así que no hay contenido que corregir allí.
+// Remove deletes the document from the index and stops marking as duplicates the ones that pointed to it.
+// Duplicates were not sent to the storage, so there is no content to correct there.
 func (d *Documents) Remove(ctx context.Context, id string) error {
 	tx, err := d.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck // no-op tras Commit
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 	if _, err := tx.Exec(ctx, `UPDATE documents SET duplicate_of = '' WHERE duplicate_of = $1`, id); err != nil {
 		return err
 	}

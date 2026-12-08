@@ -1,12 +1,12 @@
--- Estado persistente del rastreo. Cada fila es una URL conocida por Atlas.
+-- Persistent crawl state. Each row is a URL known to Atlas.
 --
 -- Estados:
---   pending    lista para despacharse cuando next_run_at llegue
---   in_flight  despachada a NATS; lease_until es el vencimiento del intento actual
---   done       procesada; se volverá a visitar en next_run_at (revisita incremental)
---   failed     falló de forma transitoria; se reintentará en next_run_at (backoff)
---   dead       agotó los intentos; no se vuelve a intentar
---   skipped    descartada por política (robots.txt, alcance, límite, 404...)
+--   pending    ready to be dispatched when next_run_at arrives
+--   in_flight  dispatched to NATS; lease_until is the expiry of the current attempt
+--   done       processed; it will be visited again at next_run_at (incremental revisit)
+--   failed     failed transiently; it will be retried at next_run_at (backoff)
+--   dead       ran out of attempts; it is not retried
+--   skipped    discarded by policy (robots.txt, scope, limit, 404...)
 CREATE TABLE crawl_urls (
     url            TEXT PRIMARY KEY,
     host           TEXT        NOT NULL,
@@ -25,9 +25,9 @@ CREATE TABLE crawl_urls (
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Búsqueda de URLs listas para despachar.
+-- Lookup of URLs ready to dispatch.
 CREATE INDEX crawl_urls_due ON crawl_urls (next_run_at) WHERE state IN ('pending', 'failed', 'done');
--- Búsqueda de intentos abandonados.
+-- Lookup of abandoned attempts.
 CREATE INDEX crawl_urls_lease ON crawl_urls (lease_until) WHERE state = 'in_flight';
--- Descarte de un host completo.
+-- Discarding a whole host.
 CREATE INDEX crawl_urls_host ON crawl_urls (host);

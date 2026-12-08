@@ -11,17 +11,17 @@ import (
 	"github.com/onnasoft/atlas/internal/crawler"
 )
 
-// HostRenders guarda por host la decisión de renderizado con JavaScript.
+// HostRenders stores per host the decision to render with JavaScript.
 type HostRenders struct {
 	pool *pgxpool.Pool
 }
 
-// NewHostRenders crea el almacén sobre la base de datos del rastreo.
+// NewHostRenders creates the store on the crawl database.
 func NewHostRenders(pool *pgxpool.Pool) *HostRenders {
 	return &HostRenders{pool: pool}
 }
 
-// Get devuelve la decisión de host. Un host desconocido devuelve el valor cero, sin error.
+// Get returns the decision for the host. An unknown host returns the zero value, without an error.
 func (h *HostRenders) Get(ctx context.Context, host string) (crawler.HostRender, error) {
 	var hr crawler.HostRender
 	var decided *time.Time
@@ -40,7 +40,7 @@ func (h *HostRenders) Get(ctx context.Context, host string) (crawler.HostRender,
 	return hr, nil
 }
 
-// Save guarda la decisión de host, creándola si no existe.
+// Save stores the decision for the host, creating it if it does not exist.
 func (h *HostRenders) Save(ctx context.Context, host string, hr crawler.HostRender) error {
 	var decided *time.Time
 	if !hr.DecidedAt.IsZero() {

@@ -18,13 +18,13 @@ import (
 	"github.com/onnasoft/atlas/internal/storetest"
 )
 
-// sitio es un servidor de prueba con robots.txt, un sitemap y páginas enlazadas entre sí.
-func sitio(t *testing.T) (*httptest.Server, *visitas) {
+// site is a test server with robots.txt, a sitemap and pages linked to each other.
+func site(t *testing.T) (*httptest.Server, *visits) {
 	t.Helper()
-	v := &visitas{conteo: make(map[string]int)}
+	v := &visits{counts: make(map[string]int)}
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		v.registrar(r.URL.Path)
+		v.record(r.URL.Path)
 		switch r.URL.Path {
 		case "/robots.txt":
 			fmt.Fprintf(w, "User-agent: *\nDisallow: /privado/\nSitemap: %s/sitemap.xml\n", srv.URL)
@@ -33,15 +33,15 @@ func sitio(t *testing.T) (*httptest.Server, *visitas) {
 			fmt.Fprintf(w, `<urlset><url><loc>%s/a</loc></url><url><loc>%s/privado/x</loc></url></urlset>`, srv.URL, srv.URL)
 		case "/":
 			page(w, `<a href="/a">a</a><a href="/b">b</a><a href="/privado/secreto">s</a>
-				<a href="http://otro.invalid/x">externo</a><a href="mailto:x@y.z">correo</a>`)
+				<a href="http://other.invalid/x">external</a><a href="mailto:x@y.z">mail</a>`)
 		case "/a":
 			page(w, `<a href="/b">b</a><a href="/c#seccion">c</a>`)
 		case "/b":
 			page(w, `<a href="/">inicio</a><a href="/a">a</a>`)
 		case "/c":
-			page(w, `<p>sin enlaces</p>`)
+			page(w, `<p>no links</p>`)
 		case "/privado/secreto", "/privado/x":
-			page(w, `<p>no debería verse</p>`)
+			page(w, `<p>should not be seen</p>`)
 		case "/roto":
 			w.WriteHeader(http.StatusNotFound)
 		default:
@@ -57,28 +57,28 @@ func page(w http.ResponseWriter, body string) {
 	fmt.Fprintf(w, "<html><body>%s</body></html>", body)
 }
 
-type visitas struct {
+type visits struct {
 	mu     sync.Mutex
-	conteo map[string]int
+	counts map[string]int
 }
 
-func (v *visitas) registrar(path string) {
+func (v *visits) record(path string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.conteo[path]++
+	v.counts[path]++
 }
 
-func (v *visitas) snapshot() map[string]int {
+func (v *visits) snapshot() map[string]int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	out := make(map[string]int, len(v.conteo))
-	for k, n := range v.conteo {
+	out := make(map[string]int, len(v.counts))
+	for k, n := range v.counts {
 		out[k] = n
 	}
 	return out
 }
 
-func configPrueba() crawler.Config {
+func testConfig() crawler.Config {
 	return crawler.Config{
 		UserAgent:       "AtlasTest/1.0",
 		MaxDepth:        5,
@@ -92,14 +92,14 @@ func configPrueba() crawler.Config {
 	}
 }
 
-func TestRastreoExtremoAExtremo(t *testing.T) {
-	srv, v := sitio(t)
+func TestCrawlEndToEnd(t *testing.T) {
+	srv, v := site(t)
 	nc := natstest.Conn(t)
 	state := store.NewCrawlState(storetest.Pool(t))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	c, err := crawler.New(ctx, nc, state, configPrueba())
+	c, err := crawler.New(ctx, nc, state, testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,26 +108,26 @@ func TestRastreoExtremoAExtremo(t *testing.T) {
 	}
 	go func() { _ = c.Run(ctx) }()
 
-	esperadas := []string{"/", "/a", "/b", "/c"}
+	expected := []string{"/", "/a", "/b", "/c"}
 	deadline := time.Now().Add(20 * time.Second)
-	for !todas(v.snapshot(), esperadas) {
+	for !allPaths(v.snapshot(), expected) {
 		if time.Now().After(deadline) {
-			t.Fatalf("no se visitaron todas las páginas; visitas: %v", v.snapshot())
+			t.Fatalf("not all pages were visited; visits: %v", v.snapshot())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	time.Sleep(500 * time.Millisecond)
 	cancel()
 
-	conteo := v.snapshot()
-	for path := range conteo {
+	counts := v.snapshot()
+	for path := range counts {
 		if strings.HasPrefix(path, "/privado") {
-			t.Errorf("robots.txt no se respetó: se pidió %s", path)
+			t.Errorf("robots.txt was not respected: %s was requested", path)
 		}
 	}
-	for _, path := range esperadas {
-		if conteo[path] != 1 {
-			t.Errorf("%s se pidió %d veces; quiero 1 (deduplicación)", path, conteo[path])
+	for _, path := range expected {
+		if counts[path] != 1 {
+			t.Errorf("%s was requested %d times; want 1 (deduplication)", path, counts[path])
 		}
 	}
 
@@ -139,12 +139,12 @@ func TestRastreoExtremoAExtremo(t *testing.T) {
 		t.Errorf("estado de /a = %+v", rec)
 	}
 	if rec.NextRunAt.Before(time.Now().Add(30 * time.Minute)) {
-		t.Errorf("la revisita de /a debe programarse para dentro de una hora, es %v", rec.NextRunAt)
+		t.Errorf("the revisit of /a must be scheduled one hour from now, it is %v", rec.NextRunAt)
 	}
 }
 
-func TestRastreoReintentaConBackoff(t *testing.T) {
-	// Un 500 deja la URL en failed con backoff; no se reintenta de inmediato.
+func TestCrawlRetriesWithBackoff(t *testing.T) {
+	// A 500 leaves the URL in failed with backoff; it is not retried immediately.
 	var mu sync.Mutex
 	pedidos := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +163,7 @@ func TestRastreoReintentaConBackoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	cfg := configPrueba()
+	cfg := testConfig()
 	cfg.MaxAttempts = 2
 	c, err := crawler.New(ctx, nc, state, cfg)
 	if err != nil {
@@ -174,34 +174,34 @@ func TestRastreoReintentaConBackoff(t *testing.T) {
 	}
 	go func() { _ = c.Run(ctx) }()
 
-	// Los reintentos tienen backoff de 30 s; esta prueba solo comprueba el primer fallo.
+	// Retries back off for 30 s; this test only checks the first failure.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		rec, err := state.Get(context.Background(), srv.URL+"/roto")
 		if err == nil && rec.State == crawler.StateFailed && rec.Attempts == 1 {
 			if rec.LastStatus != 500 || rec.NextRunAt.Before(time.Now().Add(20*time.Second)) {
-				t.Errorf("tras el primer fallo: %+v", rec)
+				t.Errorf("after the first failure: %+v", rec)
 			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("la URL no pasó a failed; último estado: %+v (err %v)", rec, err)
+			t.Fatalf("the URL did not move to failed; last state: %+v (err %v)", rec, err)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
-func TestSemillasCiclo(t *testing.T) {
+func TestSeedsLifecycle(t *testing.T) {
 	nc := natstest.Conn(t)
 	ctx := t.Context()
 	state := store.NewCrawlState(storetest.Pool(t))
-	c, err := crawler.New(ctx, nc, state, configPrueba())
+	c, err := crawler.New(ctx, nc, state, testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := c.AddSeed(ctx, "ftp://no-http.org/"); err != crawler.ErrInvalidSeed {
-		t.Errorf("URL inválida: err = %v, quiero ErrInvalidSeed", err)
+		t.Errorf("invalid URL: err = %v, want ErrInvalidSeed", err)
 	}
 	seed, err := c.AddSeed(ctx, "https://Docs.Example.com:443/guia/")
 	if err != nil {
@@ -210,12 +210,12 @@ func TestSemillasCiclo(t *testing.T) {
 	if seed.Host != "docs.example.com" || seed.URL != "https://docs.example.com/guia/" {
 		t.Errorf("semilla = %+v", seed)
 	}
-	if _, err := c.AddSeed(ctx, "https://docs.example.com/otra"); err != crawler.ErrSeedExists {
-		t.Errorf("host repetido: err = %v, quiero ErrSeedExists", err)
+	if _, err := c.AddSeed(ctx, "https://docs.example.com/other"); err != crawler.ErrSeedExists {
+		t.Errorf("repeated host: err = %v, want ErrSeedExists", err)
 	}
 
-	// Las semillas sobreviven a un nuevo rastreador conectado al mismo NATS y a la misma base.
-	c2, err := crawler.New(ctx, nc, state, configPrueba())
+	// Seeds survive a new crawler connected to the same NATS and the same database.
+	c2, err := crawler.New(ctx, nc, state, testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,42 +228,42 @@ func TestSemillasCiclo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := c.RemoveSeed(ctx, "docs.example.com"); err != crawler.ErrSeedNotFound {
-		t.Errorf("quitar dos veces: err = %v, quiero ErrSeedNotFound", err)
+		t.Errorf("removing twice: err = %v, want ErrSeedNotFound", err)
 	}
 	lista, err = c.ListSeeds(ctx)
 	if err != nil || len(lista) != 0 {
-		t.Errorf("ListSeeds = %v, %v; quiero vacío", lista, err)
+		t.Errorf("ListSeeds = %v, %v; want empty", lista, err)
 	}
 }
 
-func todas(conteo map[string]int, paths []string) bool {
+func allPaths(counts map[string]int, paths []string) bool {
 	for _, p := range paths {
-		if conteo[p] == 0 {
+		if counts[p] == 0 {
 			return false
 		}
 	}
 	return true
 }
 
-// sumidero guarda los documentos que el rastreador entrega al almacenamiento, por ID.
-type sumidero struct {
+// sink stores the documents the crawler delivers to storage, by ID.
+type sink struct {
 	mu       sync.Mutex
 	docs     map[string]document.Document
 	borrados []string
 }
 
-func newSumidero() *sumidero {
-	return &sumidero{docs: map[string]document.Document{}}
+func newSink() *sink {
+	return &sink{docs: map[string]document.Document{}}
 }
 
-func (s *sumidero) Put(_ context.Context, d document.Document) error {
+func (s *sink) Put(_ context.Context, d document.Document) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.docs[d.ID] = d
 	return nil
 }
 
-func (s *sumidero) Delete(_ context.Context, id string) error {
+func (s *sink) Delete(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.docs, id)
@@ -271,7 +271,7 @@ func (s *sumidero) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *sumidero) urls() map[string]bool {
+func (s *sink) urls() map[string]bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[string]bool{}
@@ -281,13 +281,13 @@ func (s *sumidero) urls() map[string]bool {
 	return out
 }
 
-func (s *sumidero) cuantos() int {
+func (s *sink) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.docs)
 }
 
-func (s *sumidero) fueBorrado(id string) bool {
+func (s *sink) wasDeleted(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, b := range s.borrados {
@@ -298,7 +298,7 @@ func (s *sumidero) fueBorrado(id string) bool {
 	return false
 }
 
-func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
+func TestCrawlDeletesDocumentWhenPageDisappears(t *testing.T) {
 	var desaparecida atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -306,7 +306,7 @@ func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
 		case r.URL.Path == "/efimera" && desaparecida.Load():
 			http.NotFound(w, r)
 		case r.URL.Path == "/efimera":
-			page(w, `<main><h1>Página temporal</h1><p>Existe por ahora.</p></main>`)
+			page(w, `<main><h1>Temporary page</h1><p>It exists for now.</p></main>`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -317,12 +317,12 @@ func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
 	pool := storetest.Pool(t)
 	state := store.NewCrawlState(pool)
 	index := store.NewDocuments(pool)
-	sink := newSumidero()
+	sink := newSink()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	cfg := configPrueba()
-	cfg.RevisitInterval = 50 * time.Millisecond // revisitar pronto para ver el 404
+	cfg := testConfig()
+	cfg.RevisitInterval = 50 * time.Millisecond // revisit soon to see the 404
 	c, err := crawler.New(ctx, nc, state, cfg, crawler.WithDocuments(index, sink))
 	if err != nil {
 		t.Fatal(err)
@@ -333,49 +333,49 @@ func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
 	go func() { _ = c.Run(ctx) }()
 
 	id := document.IDFor(srv.URL + "/efimera")
-	esperar(t, "documento guardado", func() bool { return sink.cuantos() == 1 })
+	waitFor(t, "documento guardado", func() bool { return sink.count() == 1 })
 
 	desaparecida.Store(true)
-	esperar(t, "documento borrado del almacenamiento", func() bool { return sink.fueBorrado(id) })
+	waitFor(t, "document deleted from storage", func() bool { return sink.wasDeleted(id) })
 
 	ids, err := index.Find(context.Background(), srv.URL+"/efimera")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(ids) != 0 {
-		t.Errorf("el índice todavía tiene el documento: %v", ids)
+		t.Errorf("the index still has the document: %v", ids)
 	}
 	if rec, err := state.Get(context.Background(), srv.URL+"/efimera"); err != nil || rec.State != crawler.StateSkipped {
-		t.Errorf("la URL debe quedar skipped tras el 404: %+v, %v", rec, err)
+		t.Errorf("the URL must be skipped after the 404: %+v, %v", rec, err)
 	}
 }
 
-// esperar comprueba cond hasta que se cumpla o pasen 20 segundos.
-func esperar(t *testing.T, qué string, cond func() bool) {
+// waitFor checks cond until it holds or 20 seconds pass.
+func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatalf("tiempo agotado esperando: %s", qué)
+			t.Fatalf("timed out waiting for: %s", what)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 }
 
-func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
-	const contenido = `<main><h1>Guía compartida</h1><p>Este texto aparece en dos páginas.</p></main>`
+func TestCrawlProcessesContentAndDetectsDuplicates(t *testing.T) {
+	const content = `<main><h1>Shared guide</h1><p>This text appears on two pages.</p></main>`
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/robots.txt":
 			return
 		case "/doc":
-			page(w, `<nav><a href="/copia">Copia</a><a href="/md">Markdown</a></nav>`+contenido)
-		case "/copia":
-			page(w, `<nav>Otra navegación distinta</nav>`+contenido) // mismo contenido principal
+			page(w, `<nav><a href="/copy">Copy</a><a href="/md">Markdown</a></nav>`+content)
+		case "/copy":
+			page(w, `<nav>A different navigation</nav>`+content) // same main content
 		case "/md":
 			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-			fmt.Fprint(w, "# Documento Markdown\n\nTexto en *Markdown* del servidor.")
+			fmt.Fprint(w, "# Markdown document\n\nText in *Markdown* from the server.")
 		default:
 			http.NotFound(w, r)
 		}
@@ -386,11 +386,11 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	pool := storetest.Pool(t)
 	state := store.NewCrawlState(pool)
 	index := store.NewDocuments(pool)
-	sink := newSumidero()
+	sink := newSink()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	c, err := crawler.New(ctx, nc, state, configPrueba(), crawler.WithDocuments(index, sink))
+	c, err := crawler.New(ctx, nc, state, testConfig(), crawler.WithDocuments(index, sink))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,13 +401,13 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		copia, err := state.Get(ctx, srv.URL+"/copia")
+		copia, err := state.Get(ctx, srv.URL+"/copy")
 		md, _ := state.Get(ctx, srv.URL+"/md")
 		if err == nil && copia.State == crawler.StateDone && md.State == crawler.StateDone && sink.urls()[srv.URL+"/md"] {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no se procesó todo; entregados: %v", sink.urls())
+			t.Fatalf("not everything was processed; delivered: %v", sink.urls())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -417,17 +417,17 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	if !entregados[srv.URL+"/doc"] || !entregados[srv.URL+"/md"] {
 		t.Errorf("faltan documentos entregados: %v", entregados)
 	}
-	if entregados[srv.URL+"/copia"] {
-		t.Error("una copia duplicada no debe entregarse al almacenamiento")
+	if entregados[srv.URL+"/copy"] {
+		t.Error("a duplicate copy must not be delivered to storage")
 	}
 
 	original := document.IDFor(srv.URL + "/doc")
 	var dup string
 	if err := pool.QueryRow(context.Background(),
-		`SELECT duplicate_of FROM documents WHERE id = $1`, document.IDFor(srv.URL+"/copia")).Scan(&dup); err != nil {
+		`SELECT duplicate_of FROM documents WHERE id = $1`, document.IDFor(srv.URL+"/copy")).Scan(&dup); err != nil {
 		t.Fatal(err)
 	}
 	if dup != original {
-		t.Errorf("la copia debe apuntar al original %s; duplicate_of = %q", original, dup)
+		t.Errorf("the copy must point to the original %s; duplicate_of = %q", original, dup)
 	}
 }

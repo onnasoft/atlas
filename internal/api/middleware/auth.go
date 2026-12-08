@@ -20,8 +20,8 @@ type sessionState struct {
 	session *auth.Session
 }
 
-// Redirect redirige al cliente. Las peticiones de HTMX reciben HX-Redirect, porque un 302 llegaría
-// como respuesta a la petición AJAX y no cambiaría la página.
+// Redirect sends the client elsewhere. HTMX requests get HX-Redirect, because a 302 would arrive
+// as the answer to the AJAX request and would not change the page.
 func Redirect(c *gin.Context, location string) {
 	if c.GetHeader("HX-Request") == "true" {
 		c.Header("HX-Redirect", location)
@@ -32,7 +32,7 @@ func Redirect(c *gin.Context, location string) {
 	c.Abort()
 }
 
-// LoadSession busca la sesión de la cookie y la deja en el contexto si es válida.
+// LoadSession looks up the session of the cookie and puts it in the context if it is valid.
 func LoadSession(svc *auth.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if token, err := c.Cookie(auth.SessionCookieName); err == nil {
@@ -44,7 +44,7 @@ func LoadSession(svc *auth.Service) gin.HandlerFunc {
 	}
 }
 
-// CurrentSession devuelve el token y la sesión cargados por LoadSession.
+// CurrentSession returns the token and session loaded by LoadSession.
 func CurrentSession(c *gin.Context) (string, *auth.Session, bool) {
 	v, ok := c.Get(sessionContextKey)
 	if !ok {
@@ -54,9 +54,9 @@ func CurrentSession(c *gin.Context) (string, *auth.Session, bool) {
 	return st.token, st.session, true
 }
 
-// CSRFProtect exige el token CSRF de la sesión en cada método que cambia estado (POST, PUT, PATCH,
-// DELETE). El token llega en la cabecera X-CSRF-Token (HTMX) o en el campo csrf_token (formularios).
-// Si no hay sesión, redirige al login para obtener una nueva.
+// CSRFProtect requires the session's CSRF token on every method that changes state (POST, PUT, PATCH,
+// DELETE). The token arrives in the X-CSRF-Token header (HTMX) or in the csrf_token field (forms).
+// If there is no session, it redirects to login to get a new one.
 func CSRFProtect(svc *auth.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead || c.Request.Method == http.MethodOptions {
@@ -83,7 +83,7 @@ func CSRFProtect(svc *auth.Service) gin.HandlerFunc {
 	}
 }
 
-// RequireAuth deja pasar solo las peticiones con una sesión autenticada. Las demás van al login.
+// RequireAuth only lets through requests with an authenticated session. The others go to login.
 func RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, sess, ok := CurrentSession(c); !ok || !sess.Authenticated {
@@ -94,12 +94,12 @@ func RequireAuth() gin.HandlerFunc {
 	}
 }
 
-// SecurityHeaders añade cabeceras de seguridad a las páginas del panel: CSP estricta, sin
-// framing y sin caché para contenido con sesión.
+// SecurityHeaders adds security headers to the panel pages: strict CSP, no
+// framing and no caching for content with a session.
 func SecurityHeaders() gin.HandlerFunc {
 	const csp = "default-src 'self'; " +
-		"script-src 'self' 'unsafe-eval'; " + // Alpine.js evalúa las expresiones de x-data
-		"style-src 'self' 'unsafe-inline'; " + // HTMX inserta estilos para sus indicadores
+		"script-src 'self' 'unsafe-eval'; " + // Alpine.js evaluates the x-data expressions
+		"style-src 'self' 'unsafe-inline'; " + // HTMX inserts styles for its indicators
 		"img-src 'self' data:; " +
 		"connect-src 'self'; " +
 		"form-action 'self'; " +
@@ -117,7 +117,7 @@ func SecurityHeaders() gin.HandlerFunc {
 	}
 }
 
-// RequireAPIAuth exige sesión en las rutas JSON de la API: responde 401 en vez de redirigir al login.
+// RequireAPIAuth requires a session on the API's JSON routes: it answers 401 instead of redirecting to login.
 func RequireAPIAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, sess, ok := CurrentSession(c); !ok || !sess.Authenticated {

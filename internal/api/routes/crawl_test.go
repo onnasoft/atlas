@@ -17,13 +17,13 @@ import (
 	"github.com/onnasoft/atlas/internal/crawler"
 )
 
-// fakeCrawl es un rastreador en memoria con la misma semántica de errores que el real.
+// fakeCrawl is an in-memory crawler with the same error semantics as the real one.
 type fakeCrawl struct {
 	mu          sync.Mutex
 	seeds       map[string]crawler.Seed
 	resumen     []crawler.HostSummary
-	intervalo   time.Duration
-	propios     map[string]time.Duration
+	interval    time.Duration
+	own         map[string]time.Duration
 	reindexados int
 }
 
@@ -66,7 +66,7 @@ func (f *fakeCrawl) ListSeeds(_ context.Context) ([]crawler.Seed, error) {
 	return out, nil
 }
 
-func appConRastreador(t *testing.T, c routes.Deps) *gin.Engine {
+func appWithCrawler(t *testing.T, c routes.Deps) *gin.Engine {
 	t.Helper()
 	hash, err := auth.HashPassword(testPass)
 	if err != nil {
@@ -82,8 +82,8 @@ func appConRastreador(t *testing.T, c routes.Deps) *gin.Engine {
 	return r
 }
 
-// sesionAdmin inicia sesión y devuelve la cookie autenticada y el token CSRF del panel.
-func sesionAdmin(t *testing.T, r *gin.Engine) (*http.Cookie, string) {
+// adminSession signs in and returns the authenticated cookie and the panel's CSRF token.
+func adminSession(t *testing.T, r *gin.Engine) (*http.Cookie, string) {
 	t.Helper()
 	cookie, csrf := openLogin(t, r)
 	rec := postLogin(r, cookie, csrf, testUser, testPass, true)
@@ -92,17 +92,17 @@ func sesionAdmin(t *testing.T, r *gin.Engine) (*http.Cookie, string) {
 	}
 	auth := sessionCookie(rec)
 	if auth == nil {
-		t.Fatal("login sin cookie")
+		t.Fatal("login did not return a cookie")
 	}
 	panel := send(r, http.MethodGet, "/admin", nil, nil, auth)
 	m := csrfMeta.FindStringSubmatch(panel.Body.String())
 	if m == nil {
-		t.Fatal("el panel no incluye el token CSRF")
+		t.Fatal("the panel does not include the CSRF token")
 	}
 	return auth, m[1]
 }
 
-func enviarJSON(r *gin.Engine, method, path, body, csrf string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func sendJSON(r *gin.Engine, method, path, body, csrf string, cookie *http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if csrf != "" {
@@ -116,33 +116,33 @@ func enviarJSON(r *gin.Engine, method, path, body, csrf string, cookie *http.Coo
 	return rec
 }
 
-func TestSemillasEndpoints(t *testing.T) {
+func TestSeedsEndpoints(t *testing.T) {
 	fake := &fakeCrawl{seeds: map[string]crawler.Seed{}}
-	r := appConRastreador(t, routes.Deps{Crawl: fake})
-	cookie, csrf := sesionAdmin(t, r)
+	r := appWithCrawler(t, routes.Deps{Crawl: fake})
+	cookie, csrf := adminSession(t, r)
 
-	// Añadir sin token CSRF se rechaza.
-	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, "", cookie); rec.Code != http.StatusForbidden {
-		t.Errorf("POST sin CSRF: %d, quería 403", rec.Code)
+	// Adding without a CSRF token is rejected.
+	if rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, "", cookie); rec.Code != http.StatusForbidden {
+		t.Errorf("POST without CSRF: %d, want 403", rec.Code)
 	}
 
-	rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/guia"}`, csrf, cookie)
+	rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/guide"}`, csrf, cookie)
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST: %d %s, quería 201", rec.Code, rec.Body.String())
+		t.Fatalf("POST: %d %s, want 201", rec.Code, rec.Body.String())
 	}
-	var creada crawler.Seed
-	if err := json.Unmarshal(rec.Body.Bytes(), &creada); err != nil || creada.Host != "docs.example.com" {
+	var created crawler.Seed
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.Host != "docs.example.com" {
 		t.Errorf("respuesta = %s", rec.Body.String())
 	}
 
-	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/otra"}`, csrf, cookie); rec.Code != http.StatusConflict {
-		t.Errorf("host repetido: %d, quería 409", rec.Code)
+	if rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/other"}`, csrf, cookie); rec.Code != http.StatusConflict {
+		t.Errorf("host repetido: %d, want 409", rec.Code)
 	}
-	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"mailto:a@b.c"}`, csrf, cookie); rec.Code != http.StatusBadRequest {
-		t.Errorf("URL inválida: %d, quería 400", rec.Code)
+	if rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"mailto:a@b.c"}`, csrf, cookie); rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid URL: %d, want 400", rec.Code)
 	}
-	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `no es json`, csrf, cookie); rec.Code != http.StatusBadRequest {
-		t.Errorf("cuerpo inválido: %d, quería 400", rec.Code)
+	if rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `not json`, csrf, cookie); rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid body: %d, want 400", rec.Code)
 	}
 
 	list := send(r, http.MethodGet, "/admin/crawl/seeds", nil, nil, cookie)
@@ -150,48 +150,48 @@ func TestSemillasEndpoints(t *testing.T) {
 		t.Errorf("GET: %d %s", list.Code, list.Body.String())
 	}
 
-	if rec := enviarJSON(r, http.MethodDelete, "/admin/crawl/seeds/docs.example.com", "", csrf, cookie); rec.Code != http.StatusNoContent {
-		t.Errorf("DELETE: %d, quería 204", rec.Code)
+	if rec := sendJSON(r, http.MethodDelete, "/admin/crawl/seeds/docs.example.com", "", csrf, cookie); rec.Code != http.StatusNoContent {
+		t.Errorf("DELETE: %d, want 204", rec.Code)
 	}
-	if rec := enviarJSON(r, http.MethodDelete, "/admin/crawl/seeds/docs.example.com", "", csrf, cookie); rec.Code != http.StatusNotFound {
-		t.Errorf("DELETE de un host ausente: %d, quería 404", rec.Code)
+	if rec := sendJSON(r, http.MethodDelete, "/admin/crawl/seeds/docs.example.com", "", csrf, cookie); rec.Code != http.StatusNotFound {
+		t.Errorf("DELETE de un host ausente: %d, want 404", rec.Code)
 	}
 }
 
-func TestSemillasRequierenSesion(t *testing.T) {
+func TestSeedsRequireSession(t *testing.T) {
 	fake := &fakeCrawl{seeds: map[string]crawler.Seed{}}
-	r := appConRastreador(t, routes.Deps{Crawl: fake})
-	rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, "", nil)
+	r := appWithCrawler(t, routes.Deps{Crawl: fake})
+	rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, "", nil)
 	if rec.Code == http.StatusCreated || len(fake.seeds) != 0 {
-		t.Errorf("sin sesión no debe añadirse la semilla (status %d)", rec.Code)
+		t.Errorf("without a session the seed must not be added (status %d)", rec.Code)
 	}
 	if rec := send(r, http.MethodGet, "/admin/crawl/seeds", nil, nil, nil); rec.Code == http.StatusOK {
-		t.Error("GET sin sesión no debe listar semillas")
+		t.Error("GET without a session must not list seeds")
 	}
 }
 
-func TestSemillasRastreadorDesactivado(t *testing.T) {
-	r := appConRastreador(t, routes.Deps{})
-	cookie, csrf := sesionAdmin(t, r)
-	if rec := enviarJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, csrf, cookie); rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("con el rastreador desactivado: %d, quería 503", rec.Code)
+func TestSeedsCrawlerDisabled(t *testing.T) {
+	r := appWithCrawler(t, routes.Deps{})
+	cookie, csrf := adminSession(t, r)
+	if rec := sendJSON(r, http.MethodPost, "/admin/crawl/seeds", `{"url":"https://docs.example.com/"}`, csrf, cookie); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("with the crawler disabled: %d, want 503", rec.Code)
 	}
 }
 
-// Métodos de ajustes y reindexación del fake de administración.
+// Settings and reindex methods of the admin fake.
 func (f *fakeCrawl) RevisitInterval(_ context.Context) time.Duration {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.intervalo == 0 {
+	if f.interval == 0 {
 		return 24 * time.Hour
 	}
-	return f.intervalo
+	return f.interval
 }
 
 func (f *fakeCrawl) SetRevisitInterval(_ context.Context, d time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.intervalo = d
+	f.interval = d
 	return nil
 }
 
@@ -199,16 +199,16 @@ func (f *fakeCrawl) SetHostRevisit(_ context.Context, host string, d time.Durati
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if host == "" {
-		f.intervalo = d
+		f.interval = d
 		return nil
 	}
-	if f.propios == nil {
-		f.propios = map[string]time.Duration{}
+	if f.own == nil {
+		f.own = map[string]time.Duration{}
 	}
 	if d == 0 {
-		delete(f.propios, host)
+		delete(f.own, host)
 	} else {
-		f.propios[host] = d
+		f.own[host] = d
 	}
 	return nil
 }
@@ -217,7 +217,7 @@ func (f *fakeCrawl) HostRevisits(_ context.Context) (map[string]time.Duration, e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := map[string]time.Duration{}
-	for k, v := range f.propios {
+	for k, v := range f.own {
 		out[k] = v
 	}
 	return out, nil

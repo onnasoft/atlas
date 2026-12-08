@@ -33,22 +33,22 @@ func TestHashAndVerifyPassword(t *testing.T) {
 		t.Fatalf("HashPassword: %v", err)
 	}
 	if strings.Contains(hash, testPass) {
-		t.Fatal("el hash no debe contener la contraseña en texto plano")
+		t.Fatal("the hash must not contain the password in plain text")
 	}
 	if !VerifyPassword(hash, testPass) {
-		t.Error("la contraseña correcta debe verificar")
+		t.Error("the correct password must verify")
 	}
-	if VerifyPassword(hash, "otra-contraseña") {
-		t.Error("una contraseña incorrecta no debe verificar")
+	if VerifyPassword(hash, "another-password") {
+		t.Error("an incorrect password must not verify")
 	}
 }
 
 func TestHashPasswordRejectsEmptyAndTooLong(t *testing.T) {
 	if _, err := HashPassword(""); !errors.Is(err, ErrEmptyPassword) {
-		t.Errorf("contraseña vacía: err = %v, quería ErrEmptyPassword", err)
+		t.Errorf("empty password: err = %v, want ErrEmptyPassword", err)
 	}
 	if _, err := HashPassword(strings.Repeat("a", 73)); !errors.Is(err, ErrPasswordLong) {
-		t.Errorf("contraseña de 73 bytes: err = %v, quería ErrPasswordLong", err)
+		t.Errorf("73-byte password: err = %v, want ErrPasswordLong", err)
 	}
 }
 
@@ -56,7 +56,7 @@ func TestHashesAreSalted(t *testing.T) {
 	a, _ := HashPassword(testPass)
 	b, _ := HashPassword(testPass)
 	if a == b {
-		t.Error("dos hashes de la misma contraseña deben ser distintos (salt)")
+		t.Error("two hashes of the same password must differ (salt)")
 	}
 }
 
@@ -70,19 +70,19 @@ func TestAuthenticate(t *testing.T) {
 		wantErr bool
 	}{
 		{"credenciales correctas", testUser, testPass, false},
-		{"contraseña incorrecta", testUser, "mal", true},
+		{"wrong password", testUser, "bad", true},
 		{"usuario desconocido", "nadie@example.com", testPass, true},
-		{"usuario vacío", "", testPass, true},
-		{"contraseña vacía", testUser, "", true},
+		{"empty user", "", testPass, true},
+		{"empty password", testUser, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := svc.Authenticate(tc.user, tc.pass)
 			if tc.wantErr && !errors.Is(err, ErrInvalidCredentials) {
-				t.Errorf("err = %v, quería ErrInvalidCredentials", err)
+				t.Errorf("err = %v, want ErrInvalidCredentials", err)
 			}
 			if !tc.wantErr && err != nil {
-				t.Errorf("err = %v, quería nil", err)
+				t.Errorf("err = %v, want nil", err)
 			}
 		})
 	}
@@ -94,10 +94,10 @@ func TestAuthenticateWithoutConfiguredAdminAlwaysFails(t *testing.T) {
 		t.Fatalf("NewService: %v", err)
 	}
 	if svc.Configured() {
-		t.Fatal("un servicio sin credenciales no debe estar configurado")
+		t.Fatal("a service without credentials must not be configured")
 	}
 	if err := svc.Authenticate("", ""); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("err = %v, quería ErrInvalidCredentials", err)
+		t.Errorf("err = %v, want ErrInvalidCredentials", err)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestLoginRotatesSessionAndInvalidatesOldToken(t *testing.T) {
 		t.Fatalf("Anonymous: created=%v err=%v", created, err)
 	}
 	if anonSess.Authenticated {
-		t.Fatal("la sesión anónima no debe estar autenticada")
+		t.Fatal("the anonymous session must not be authenticated")
 	}
 
 	newToken, sess, err := svc.Login(anon, testUser, testPass)
@@ -117,16 +117,16 @@ func TestLoginRotatesSessionAndInvalidatesOldToken(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	if newToken == anon {
-		t.Error("el login debe emitir un token nuevo (session fixation)")
+		t.Error("login must issue a new token (session fixation)")
 	}
 	if !sess.Authenticated || sess.Username != testUser {
-		t.Errorf("sesión = %+v, quería autenticada para %s", sess, testUser)
+		t.Errorf("session = %+v, want authenticated for %s", sess, testUser)
 	}
 	if _, ok := svc.Lookup(anon); ok {
-		t.Error("el token anterior al login debe quedar invalidado")
+		t.Error("the token from before login must be invalidated")
 	}
 	if _, ok := svc.Lookup(newToken); !ok {
-		t.Error("el token nuevo debe ser válido")
+		t.Error("the new token must be valid")
 	}
 }
 
@@ -135,11 +135,11 @@ func TestFailedLoginDoesNotCreateSession(t *testing.T) {
 	anon, _, _, _ := svc.Anonymous("")
 
 	if _, _, err := svc.Login(anon, testUser, "mal"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Fatalf("err = %v, quería ErrInvalidCredentials", err)
+		t.Fatalf("err = %v, want ErrInvalidCredentials", err)
 	}
 	sess, ok := svc.Lookup(anon)
 	if !ok || sess.Authenticated {
-		t.Error("un login fallido no debe autenticar la sesión")
+		t.Error("a failed login must not authenticate the session")
 	}
 }
 
@@ -151,7 +151,7 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 	}
 	svc.Logout(token)
 	if _, ok := svc.Lookup(token); ok {
-		t.Error("tras el logout el token debe dejar de ser válido")
+		t.Error("after logout the token must stop being valid")
 	}
 }
 
@@ -165,16 +165,16 @@ func TestSessionExpiresAfterIdleTimeout(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	// Actividad dentro del límite renueva la sesión.
+	// Activity within the limit renews the session.
 	now = now.Add(IdleTimeout - time.Minute)
 	if _, ok := svc.Lookup(token); !ok {
-		t.Fatal("la sesión debe seguir viva dentro del tiempo de inactividad")
+		t.Fatal("the session must stay alive within the idle time")
 	}
 
-	// Después de otro intervalo completo sin actividad expira.
+	// After another full interval without activity it expires.
 	now = now.Add(IdleTimeout + time.Minute)
 	if _, ok := svc.Lookup(token); ok {
-		t.Error("la sesión debe expirar tras el tiempo de inactividad")
+		t.Error("the session must expire after the idle time")
 	}
 }
 
@@ -187,24 +187,24 @@ func TestSessionCookieAttributes(t *testing.T) {
 				return c
 			}
 		}
-		t.Fatal("la respuesta no incluye la cookie de sesión")
+		t.Fatal("the response does not include the session cookie")
 		return nil
 	}
 
 	c := cookieFor(true)
 	if !c.HttpOnly {
-		t.Error("la cookie debe ser HttpOnly")
+		t.Error("the cookie must be HttpOnly")
 	}
 	if !c.Secure {
-		t.Error("con secure=true la cookie debe ser Secure")
+		t.Error("with secure=true the cookie must be Secure")
 	}
 	if c.SameSite != http.SameSiteLaxMode {
-		t.Errorf("SameSite = %v, quería Lax", c.SameSite)
+		t.Errorf("SameSite = %v, want Lax", c.SameSite)
 	}
 	if c.Path != "/" {
-		t.Errorf("Path = %q, quería /", c.Path)
+		t.Errorf("Path = %q, want /", c.Path)
 	}
 	if cookieFor(false).Secure {
-		t.Error("con secure=false la cookie no debe ser Secure (desarrollo en HTTP)")
+		t.Error("with secure=false the cookie must not be Secure (development over HTTP)")
 	}
 }

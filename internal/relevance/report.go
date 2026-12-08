@@ -7,13 +7,13 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// Searcher son las búsquedas que se evalúan. *storage.Client las cumple.
+// Searcher is the search being evaluated. *storage.Client fulfills it.
 type Searcher interface {
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 	HybridSearch(ctx context.Context, q search.Query) (search.Page, error)
 }
 
-// Judgment es la nota de un fragmento para una consulta. URL y DocumentID se guardan para mostrarlos.
+// Judgment is the grade of a chunk for a query. URL and DocumentID are stored for display.
 type Judgment struct {
 	Query      string
 	ChunkID    string
@@ -22,38 +22,38 @@ type Judgment struct {
 	Grade      Grade
 }
 
-// Store guarda los juicios.
+// Store keeps the judgments.
 type Store interface {
 	Set(ctx context.Context, j Judgment) error
 	Clear(ctx context.Context, query, chunkID string) error
-	// ForQuery devuelve la nota de cada fragmento juzgado para la consulta, por id de fragmento.
+	// ForQuery returns the grade of each judged chunk for the query, by chunk id.
 	ForQuery(ctx context.Context, query string) (map[string]Grade, error)
-	// Queries devuelve las consultas que tienen al menos un juicio, ordenadas.
+	// Queries returns the queries that have at least one judgment, sorted.
 	Queries(ctx context.Context) ([]string, error)
 }
 
-// Evaluation es el resultado de evaluar una búsqueda sobre una consulta juzgada.
+// Evaluation is the result of evaluating a search over a judged query.
 type Evaluation struct {
-	Evaluable bool  // false si la consulta no tiene ningún relevante juzgado
-	Score     Score // válido solo si Evaluable
+	Evaluable bool  // false if the query has no judged relevant chunk
+	Score     Score // valid only if Evaluable
 }
 
-// QueryResult es la evaluación de una consulta juzgada con la búsqueda léxica y con la híbrida.
+// QueryResult is the evaluation of a judged query with lexical and with hybrid search.
 type QueryResult struct {
 	Query   string
-	Judged  int // fragmentos juzgados para la consulta, incluidos los de nota 0
+	Judged  int // chunks judged for the query, including those with grade 0
 	Lexical Evaluation
 	Hybrid  Evaluation
 }
 
-// Comparison son los promedios de cada modo sobre las consultas evaluables.
+// Comparison holds the averages of each mode over the evaluable queries.
 type Comparison struct {
 	Lexical Summary
 	Hybrid  Summary
 }
 
-// Report ejecuta cada consulta juzgada con la búsqueda léxica y con la híbrida, y las compara con sus
-// juicios. Los resultados sin juzgar cuentan como no relevantes. k es la profundidad de la evaluación.
+// Report runs each judged query with lexical and with hybrid search, and compares them with their
+// judgments. Unjudged results count as not relevant. k is the depth of the evaluation.
 func Report(ctx context.Context, s Searcher, st Store, k int) ([]QueryResult, Comparison, error) {
 	queries, err := st.Queries(ctx)
 	if err != nil {
@@ -90,7 +90,7 @@ func Report(ctx context.Context, s Searcher, st Store, k int) ([]QueryResult, Co
 	return results, Comparison{Lexical: Mean(lex), Hybrid: Mean(hyb)}, nil
 }
 
-// evaluate ejecuta una búsqueda sobre la consulta y la compara con los juicios de esa consulta.
+// evaluate runs a search over the query and compares it with that query's judgments.
 func evaluate(ctx context.Context, judgments map[string]Grade, q string, k int,
 	buscar func(context.Context, search.Query) (search.Page, error)) (Evaluation, error) {
 	page, err := buscar(ctx, search.Query{Text: q, Limit: k})
@@ -99,7 +99,7 @@ func evaluate(ctx context.Context, judgments map[string]Grade, q string, k int,
 	}
 	ranked := make([]Grade, len(page.Hits))
 	for i, h := range page.Hits {
-		ranked[i] = judgments[h.ChunkID] // 0 si no está juzgado
+		ranked[i] = judgments[h.ChunkID] // 0 if it is not judged
 	}
 	judged := make([]Grade, 0, len(judgments))
 	for _, g := range judgments {

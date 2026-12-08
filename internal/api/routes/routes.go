@@ -16,25 +16,25 @@ import (
 	"github.com/onnasoft/atlas/internal/relevance"
 )
 
-// Deps son las dependencias que necesitan las rutas.
+// Deps are the dependencies the routes need.
 type Deps struct {
 	Auth         *auth.Service
 	CookieSecure bool
-	Crawl        handlers.CrawlAdmin                 // nil si el rastreador está desactivado
-	Search       handlers.Searcher                   // nil si el almacenamiento no está configurado
-	Judgments    relevance.Store                     // nil si no hay base de datos
-	Fetcher      *crawler.Fetcher                    // descarga robots.txt para la pantalla de indexación
-	UserAgent    string                              // el mismo que usa el rastreador
-	HostCheck    func(context.Context, string) error // nil: solo hosts públicos (crawler.CheckPublicHost)
-	DocIndex     handlers.DocumentIndex              // nil si no hay base de datos
-	DocReader    handlers.DocumentReader             // nil si el almacenamiento no está configurado
-	Settings     []config.Section                    // configuración efectiva para la pantalla de ajustes
-	MCPToken     string                              // vacío: no se monta /mcp
+	Crawl        handlers.CrawlAdmin                 // nil if the crawler is disabled
+	Search       handlers.Searcher                   // nil if storage is not configured
+	Judgments    relevance.Store                     // nil if there is no database
+	Fetcher      *crawler.Fetcher                    // downloads robots.txt for the indexing screen
+	UserAgent    string                              // the same one the crawler uses
+	HostCheck    func(context.Context, string) error // nil: public hosts only (crawler.CheckPublicHost)
+	DocIndex     handlers.DocumentIndex              // nil if there is no database
+	DocReader    handlers.DocumentReader             // nil if storage is not configured
+	Settings     []config.Section                    // effective configuration for the settings screen
+	MCPToken     string                              // empty: /mcp is not mounted
 }
 
-// Register configura el middleware y todas las rutas de la API y del panel.
+// Register configures the middleware and all the API and panel routes.
 func Register(r *gin.Engine, d Deps) {
-	// El logger va antes de Recovery para registrar también las peticiones que terminan en panic.
+	// The logger goes before Recovery so that requests that end in a panic are logged too.
 	r.Use(middleware.RequestLogger(), gin.Recovery())
 
 	r.GET("/", handlers.Home)
@@ -42,14 +42,14 @@ func Register(r *gin.Engine, d Deps) {
 	r.GET("/api/v1/status", handlers.Status)
 	r.StaticFS("/static", http.FS(web.StaticFS()))
 
-	// Endpoint MCP para agentes: solo con token configurado y almacenamiento disponible. No usa sesión
-	// ni CSRF; cada petición lleva el token en Authorization.
+	// MCP endpoint for agents: only with a configured token and available storage. It does not use a session
+	// or CSRF; each request carries the token in Authorization.
 	if d.MCPToken != "" && d.Search != nil {
 		srv := &mcp.Server{Searcher: d.Search}
 		r.POST("/mcp", gin.WrapH(mcp.Authorize(d.MCPToken, srv)))
 	}
 
-	// Rutas del panel: sesión, protección CSRF y cabeceras de seguridad.
+	// Panel routes: session, CSRF protection and security headers.
 	auths := &handlers.AuthHandler{Auth: d.Auth, CookieSecure: d.CookieSecure}
 
 	app := r.Group("/",
@@ -99,7 +99,7 @@ func Register(r *gin.Engine, d Deps) {
 	admin.POST("/relevance/judgment", rel.Judge)
 	admin.GET("/relevance/report", rel.Report)
 
-	// La búsqueda devuelve contenido rastreado y requiere la misma sesión que el resto del panel.
+	// Search returns crawled content and requires the same session as the rest of the panel.
 	search := &handlers.SearchHandler{Searcher: d.Search}
 	app.GET("/api/v1/search", middleware.RequireAPIAuth(), search.Lexical)
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestExcludedByQueryDescartaSoloConQueryCuandoEstaActivo(t *testing.T) {
+func TestExcludedByQueryDropsOnlyQueryURLsWhenEnabled(t *testing.T) {
 	con := func(raw string) *url.URL {
 		u, err := Normalize(raw)
 		if err != nil {
@@ -17,12 +17,12 @@ func TestExcludedByQueryDescartaSoloConQueryCuandoEstaActivo(t *testing.T) {
 	inactivo := &Crawler{cfg: Config{SkipQueryURLs: false}}
 
 	if !activo.excludedByQuery(con("https://onnasoft.us/en/blog?category=ai&tag=apis")) {
-		t.Error("una URL con query debe excluirse cuando la opción está activa")
+		t.Error("a URL with a query must be excluded when the option is enabled")
 	}
 	if activo.excludedByQuery(con("https://onnasoft.us/en/blog")) {
-		t.Error("una URL sin query no debe excluirse")
+		t.Error("a URL without a query must not be excluded")
 	}
 	if inactivo.excludedByQuery(con("https://onnasoft.us/en/blog?tag=apis")) {
-		t.Error("sin la opción activa, nada se excluye por query")
+		t.Error("without the option enabled, nothing is excluded by query")
 	}
 }

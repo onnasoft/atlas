@@ -1,18 +1,18 @@
-// Package search define el modelo de resultados de búsqueda de Atlas. Es independiente del backend:
-// el almacenamiento (hoy Cloudflare D1 y Vectorize) traduce sus respuestas a estos tipos.
+// Package search defines Atlas's search result model. It is independent of the backend:
+// the storage (today Cloudflare D1 and Vectorize) translates its responses into these types.
 package search
 
-// Query es una búsqueda de texto con filtros y paginación.
+// Query is a text search with filters and pagination.
 type Query struct {
 	Text      string // palabras y frases entre comillas
 	Limit     int    // 1 a 50
 	Offset    int    // 0 a 10000
-	Source    string // "html", "markdown" o vacío para todos
-	URLPrefix string // solo URLs que empiezan así; vacío para todas
-	Language  string // subetiqueta principal ("es", "en"); vacío para todos
+	Source    string // "html", "markdown" or empty for all
+	URLPrefix string // only URLs that start like this; empty for all
+	Language  string // primary subtag ("es", "en"); empty for all
 }
 
-// Hit es un fragmento que coincide, con el documento al que pertenece.
+// Hit is a matching chunk, with the document it belongs to.
 type Hit struct {
 	DocumentID string  `json:"document_id"`
 	ChunkID    string  `json:"chunk_id,omitempty"`
@@ -21,11 +21,11 @@ type Hit struct {
 	Heading    string  `json:"heading,omitempty"`
 	Ordinal    int     `json:"ordinal,omitempty"`
 	Language   string  `json:"language,omitempty"`
-	Snippet    string  `json:"snippet"` // fragmento con <mark> alrededor de los términos; sin escapar
-	Score      float64 `json:"score"`   // mayor es mejor; la escala depende del backend
+	Snippet    string  `json:"snippet"` // chunk with <mark> around the terms; not escaped
+	Score      float64 `json:"score"`   // higher is better; the scale depends on the backend
 }
 
-// Page es una página de resultados.
+// Page is a page of results.
 type Page struct {
 	Hits   []Hit `json:"results"`
 	Total  int   `json:"total"`

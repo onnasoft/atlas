@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Response es lo que devuelve el fetcher tras descargar una URL.
+// Response is what the fetcher returns after downloading a URL.
 type Response struct {
 	URL          *url.URL // URL final, tras redirecciones
 	StatusCode   int
@@ -20,14 +20,14 @@ type Response struct {
 	Body         []byte // truncado a maxBody bytes
 }
 
-// Fetcher hace peticiones HTTP con User-Agent identificable, tiempo máximo y tamaño de cuerpo acotado.
+// Fetcher makes HTTP requests with an identifiable User-Agent, a maximum time and a bounded body size.
 type Fetcher struct {
 	client    *http.Client
 	userAgent string
 	maxBody   int64
 }
 
-// NewFetcher crea un fetcher que se presenta con userAgent.
+// NewFetcher creates a fetcher that identifies itself with userAgent.
 func NewFetcher(userAgent string) *Fetcher {
 	return &Fetcher{
 		client: &http.Client{
@@ -44,20 +44,20 @@ func NewFetcher(userAgent string) *Fetcher {
 	}
 }
 
-// Get descarga rawURL. Un error aquí es de red o de transporte; un estado HTTP de error no lo es.
+// Get downloads rawURL. An error here is a network or transport error; an HTTP error status is not.
 func (f *Fetcher) Get(ctx context.Context, rawURL string) (*Response, error) {
 	return f.GetConditional(ctx, rawURL, "", "")
 }
 
-// GetConditional descarga rawURL enviando la validación de la descarga anterior. Con un ETag o una
-// fecha de modificación previa, el servidor puede responder 304 Not Modified sin cuerpo.
+// GetConditional downloads rawURL sending the validators of the previous download. With a previous ETag or
+// modification date, the server can answer 304 Not Modified with no body.
 func (f *Fetcher) GetConditional(ctx context.Context, rawURL, etag, lastModified string) (*Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", f.userAgent)
-	// Se prefiere Markdown cuando el sitio lo ofrece (negociación de contenido); si no, HTML.
+	// Markdown is preferred when the site offers it (content negotiation); otherwise HTML.
 	req.Header.Set("Accept", "text/markdown;q=1.0,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.5,*/*;q=0.1")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
@@ -86,19 +86,19 @@ func (f *Fetcher) GetConditional(ctx context.Context, rawURL, etag, lastModified
 	}, nil
 }
 
-// HostLimiter reparte las peticiones a cada host con un intervalo mínimo entre ellas.
+// HostLimiter spaces the requests to each host with a minimum interval between them.
 type HostLimiter struct {
 	mu   sync.Mutex
 	next map[string]time.Time
 }
 
-// NewHostLimiter crea un limitador sin esperas pendientes.
+// NewHostLimiter creates a limiter with no pending waits.
 func NewHostLimiter() *HostLimiter {
 	return &HostLimiter{next: make(map[string]time.Time)}
 }
 
-// Wait bloquea hasta que host puede recibir otra petición, separadas al menos por delay.
-// Devuelve el error de ctx si se cancela antes.
+// Wait blocks until host can receive another request, separated by at least delay.
+// It returns ctx's error if it is cancelled first.
 func (l *HostLimiter) Wait(ctx context.Context, host string, delay time.Duration) error {
 	l.mu.Lock()
 	now := time.Now()

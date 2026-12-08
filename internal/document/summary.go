@@ -5,24 +5,24 @@ import (
 	"time"
 )
 
-// Summary es la ficha de un documento descargado, tal como la guarda el índice de Atlas.
+// Summary is the record of a downloaded document, as Atlas's index stores it.
 type Summary struct {
 	ID          string
 	URL         string
 	Title       string
-	Language    string // subetiqueta principal ("es"); vacío si la página no declara idioma
+	Language    string // primary language subtag ("es"); empty if the page declares no language
 	Version     int
 	ChunkCount  int
 	DuplicateOf string
 	UpdatedAt   time.Time
 }
 
-// ListFilter elige qué documentos listar: texto en la URL o el título, idioma y si se incluyen duplicados.
+// ListFilter chooses which documents to list: text in the URL or title, language, and whether duplicates are included.
 type ListFilter struct {
 	Query             string
-	Language          string // "" = todos los idiomas
+	Language          string // "" = all languages
 	IncludeDuplicates bool
 }
 
-// ErrNotFound indica que el documento no está en el índice.
+// ErrNotFound reports that the document is not in the index.
 var ErrNotFound = errors.New("document not found")

@@ -13,9 +13,9 @@ func TestHostRendersGuardaYRecuerdaLaDecision(t *testing.T) {
 	ctx := t.Context()
 	hr := store.NewHostRenders(storetest.Pool(t))
 
-	vacio, err := hr.Get(ctx, "nuevo.example")
-	if err != nil || vacio != (crawler.HostRender{}) {
-		t.Fatalf("un host desconocido debe dar el valor cero: %+v, %v", vacio, err)
+	empty, err := hr.Get(ctx, "new.example")
+	if err != nil || empty != (crawler.HostRender{}) {
+		t.Fatalf("an unknown host must return the zero value: %+v, %v", empty, err)
 	}
 
 	decidido := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -28,15 +28,15 @@ func TestHostRendersGuardaYRecuerdaLaDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Mode != want.Mode || got.Samples != want.Samples || got.JSVotes != want.JSVotes || !got.DecidedAt.Equal(decidido) {
-		t.Errorf("guardado %+v, leído %+v", want, got)
+		t.Errorf("saved %+v, read %+v", want, got)
 	}
 
-	// Una observación sin decisión se guarda sin fecha.
+	// An observation without a decision is stored without a date.
 	if err := hr.Save(ctx, "spa.example", crawler.HostRender{Samples: 1, JSVotes: 1}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = hr.Get(ctx, "spa.example")
 	if got.Mode != "" || !got.DecidedAt.IsZero() || got.Samples != 1 {
-		t.Errorf("observación sin decisión: %+v", got)
+		t.Errorf("observation without a decision: %+v", got)
 	}
 }

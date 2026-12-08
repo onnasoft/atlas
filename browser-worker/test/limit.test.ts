@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Semaphore } from "../src/limit.ts";
 
-test("Semaphore no deja correr más tareas que su límite", async () => {
+test("Semaphore does not run more tasks than its limit", async () => {
   const sem = new Semaphore(2);
   let running = 0;
   let peak = 0;
@@ -17,7 +17,7 @@ test("Semaphore no deja correr más tareas que su límite", async () => {
   assert.equal(peak, 2);
 });
 
-test("liberar dos veces no libera dos lugares", async () => {
+test("releasing twice does not free two slots", async () => {
   const sem = new Semaphore(1);
   const release = await sem.acquire();
   release();

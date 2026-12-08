@@ -1,8 +1,8 @@
-// Package storetest crea bases de datos PostgreSQL temporales para las pruebas.
+// Package storetest creates temporary PostgreSQL databases for tests.
 //
-// Usa la variable ATLAS_TEST_DATABASE_URL, que apunta a un servidor PostgreSQL con permisos para
-// crear y borrar bases de datos (por ejemplo el contenedor de `make postgres`). Si no está definida,
-// las pruebas que la usan se omiten.
+// It uses the ATLAS_TEST_DATABASE_URL variable, which points to a PostgreSQL server with permission to
+// create and drop databases (for example the `make postgres` container). If it is not set,
+// the tests that use it are skipped.
 package storetest
 
 import (
@@ -19,12 +19,12 @@ import (
 	"github.com/onnasoft/atlas/internal/store"
 )
 
-// Pool crea una base de datos nueva, la migra y devuelve su pool. La base se borra al terminar la prueba.
+// Pool creates a new database, migrates it and returns its pool. The database is dropped when the test ends.
 func Pool(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	base := os.Getenv("ATLAS_TEST_DATABASE_URL")
 	if base == "" {
-		t.Skip("define ATLAS_TEST_DATABASE_URL para ejecutar esta prueba")
+		t.Skip("set ATLAS_TEST_DATABASE_URL to run this test")
 	}
 	ctx := context.Background()
 
@@ -36,11 +36,11 @@ func Pool(t testing.TB) *pgxpool.Pool {
 
 	admin, err := pgx.Connect(ctx, base)
 	if err != nil {
-		t.Fatal("conectando a PostgreSQL de pruebas:", err)
+		t.Fatal("connecting to the test PostgreSQL:", err)
 	}
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		admin.Close(ctx)
-		t.Fatal("creando base de pruebas:", err)
+		t.Fatal("creating the test database:", err)
 	}
 	admin.Close(ctx)
 

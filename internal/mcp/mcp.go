@@ -1,8 +1,8 @@
-// Package mcp expone la búsqueda de Atlas a agentes de IA con el protocolo MCP (Model Context Protocol),
-// en la variante HTTP: cada petición es un mensaje JSON-RPC 2.0 por POST.
+// Package mcp exposes Atlas's search to AI agents over the MCP (Model Context Protocol),
+// in its HTTP variant: each request is one JSON-RPC 2.0 message sent by POST.
 //
 // Herramientas:
-//   - search_documents: busca en el texto de las páginas indexadas (léxica o híbrida), con filtro de idioma.
+//   - search_documents: searches the text of the indexed pages (lexical or hybrid), with a language filter.
 package mcp
 
 import (
@@ -20,8 +20,8 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// ProtocolVersion es la versión del protocolo que anuncia el servidor. Si el cliente pide una versión
-// que no conocemos, respondemos con esta.
+// ProtocolVersion is the protocol version the server announces. If the client asks for a version
+// we do not know, we answer with this one.
 const ProtocolVersion = "2025-06-18"
 
 var supportedVersions = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
@@ -38,7 +38,7 @@ const (
 	errInvalidParams = -32602
 )
 
-// Searcher es lo que la herramienta necesita del almacenamiento. *storage.Client lo cumple.
+// Searcher is what the tool needs from the storage. *storage.Client fulfills it.
 type Searcher interface {
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
 	HybridSearch(ctx context.Context, q search.Query) (search.Page, error)
@@ -68,7 +68,7 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-// ServeHTTP atiende un mensaje JSON-RPC. Las notificaciones (sin id) responden 202 sin cuerpo.
+// ServeHTTP handles a JSON-RPC message. Notifications (without id) get a 202 with no body.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -92,7 +92,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Error: &rpcError{Code: errInvalidReq, Message: "invalid JSON-RPC request"}})
 		return
 	}
-	if req.ID == nil { // notificación: no lleva respuesta
+	if req.ID == nil { // notification: no response
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -134,22 +134,22 @@ func initialize(params json.RawMessage) map[string]any {
 		"protocolVersion": version,
 		"capabilities":    map[string]any{"tools": map[string]any{}},
 		"serverInfo":      map[string]any{"name": "atlas", "version": "0.1.0"},
-		"instructions": "Busca en las páginas que Atlas ha descargado. Usa search_documents con la consulta " +
-			"del usuario; el resultado trae título, URL, sección y un fragmento para citar la fuente.",
+		"instructions": "Search the pages Atlas has downloaded. Use search_documents with the user's " +
+			"query; the result includes the title, URL, section and a snippet to cite the source.",
 	}
 }
 
 func searchTool() map[string]any {
 	return map[string]any{
 		"name":        toolSearch,
-		"description": "Busca en el texto de las páginas indexadas por Atlas. Devuelve los fragmentos más relevantes con su URL.",
+		"description": "Searches the text of the pages indexed by Atlas. Returns the most relevant chunks with their URL.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query":    map[string]any{"type": "string", "description": "Texto a buscar. Las frases van entre comillas.", "maxLength": maxQueryLength},
 				"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": maxLimit, "default": defaultLimit},
-				"mode":     map[string]any{"type": "string", "enum": []string{"lexical", "hybrid"}, "default": "lexical", "description": "lexical: coincidencia de palabras. hybrid: palabras y significado; más lenta."},
-				"language": map[string]any{"type": "string", "description": "Código de idioma, por ejemplo \"es\" o \"en\". Vacío: todos."},
+				"mode":     map[string]any{"type": "string", "enum": []string{"lexical", "hybrid"}, "default": "lexical", "description": "lexical: word matching. hybrid: words and meaning; slower."},
+				"language": map[string]any{"type": "string", "description": "Language code, for example \"es\" or \"en\". Empty: all."},
 			},
 			"required": []string{"query"},
 		},
@@ -195,13 +195,13 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 		page, err = s.Searcher.LexicalSearch(ctx, query)
 	}
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("falló la búsqueda MCP")
+		logger.Default.With("error", err.Error()).Error("MCP search failed")
 		return toolError("Search failed: the storage service did not respond."), nil
 	}
 	return toolText(formatHits(q, page.Hits)), nil
 }
 
-// validate normaliza los argumentos y devuelve un mensaje para el agente si alguno no es válido.
+// validate normalizes the arguments and returns a message for the agent if any of them is invalid.
 func validate(a searchArgs) (q string, limit int, mode, lang, msg string) {
 	q = strings.TrimSpace(a.Query)
 	if q == "" {
@@ -235,7 +235,7 @@ func validate(a searchArgs) (q string, limit int, mode, lang, msg string) {
 
 var markTag = regexp.MustCompile(`</?mark>`)
 
-// formatHits escribe los resultados como texto para el agente, con los fragmentos sin marcas HTML.
+// formatHits writes the results as text for the agent, with the chunks without HTML markup.
 func formatHits(q string, hits []search.Hit) string {
 	if len(hits) == 0 {
 		return fmt.Sprintf("No results for %q.", q)
@@ -281,8 +281,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// Authorize exige el token en la cabecera "Authorization: Bearer <token>". La comparación es en tiempo
-// constante. Sin token configurado, nadie entra: el endpoint no debe quedar abierto.
+// Authorize requires the token in the "Authorization: Bearer <token>" header. The comparison is in
+// constant time. With no token configured, nobody gets in: the endpoint must not be left open.
 func Authorize(token string, next http.Handler) http.Handler {
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

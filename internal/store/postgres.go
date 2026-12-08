@@ -1,4 +1,4 @@
-// Package store implementa la persistencia de Atlas sobre PostgreSQL.
+// Package store implements Atlas's persistence on PostgreSQL.
 package store
 
 import (
@@ -15,10 +15,10 @@ import (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-// migrationLock es la clave de advisory lock que evita migraciones concurrentes entre procesos.
+// migrationLock is the advisory lock key that prevents concurrent migrations between processes.
 const migrationLock = 7316001
 
-// Open conecta con PostgreSQL y aplica las migraciones pendientes.
+// Open connects to PostgreSQL and applies the pending migrations.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
@@ -26,7 +26,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("PostgreSQL no responde: %w", err)
+		return nil, fmt.Errorf("PostgreSQL is not responding: %w", err)
 	}
 	if err := migrate(ctx, pool); err != nil {
 		pool.Close()
@@ -35,8 +35,8 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// migrate aplica en orden cada archivo de migrations/ que aún no figure en schema_migrations.
-// Todo corre en una transacción con un advisory lock: si dos procesos arrancan a la vez, uno espera.
+// migrate applies in order each file of migrations/ that is not yet in schema_migrations.
+// Everything runs in a transaction with an advisory lock: if two processes start at once, one waits.
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

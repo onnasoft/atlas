@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// maxSitemapURLs es el límite de URLs por archivo de sitemap que fija el protocolo.
+// maxSitemapURLs is the per-file URL limit set by the sitemap protocol.
 const maxSitemapURLs = 50000
 
 type sitemapLoc struct {
@@ -18,7 +18,7 @@ type sitemapDocument struct {
 	Sitemaps []sitemapLoc `xml:"sitemap"`
 }
 
-// ParseSitemap lee un <urlset> o un <sitemapindex> y devuelve las páginas y los sitemaps hijos.
+// ParseSitemap reads a <urlset> or a <sitemapindex> and returns the pages and the child sitemaps.
 // No descomprime sitemaps .xml.gz.
 func ParseSitemap(r io.Reader) (pages, children []string, err error) {
 	var doc sitemapDocument

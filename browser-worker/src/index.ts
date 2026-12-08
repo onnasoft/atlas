@@ -1,5 +1,5 @@
-// Punto de entrada: recibe peticiones de renderizado por NATS y responde con el HTML renderizado.
-// Varios workers pueden correr a la vez: comparten la cola "browser", así cada petición va a uno solo.
+// Entry point: receives rendering requests over NATS and replies with the rendered HTML.
+// Several workers can run at the same time: they share the "browser" queue, so each request goes to only one.
 import { connect, type Msg } from "@nats-io/transport-node";
 import { loadConfig } from "./config.ts";
 import { Renderer, RenderFailure } from "./render.ts";
@@ -8,13 +8,13 @@ import { encodeReply, parseRequest, type Reply } from "./protocol.ts";
 const cfg = loadConfig();
 const renderer = new Renderer(cfg);
 const nc = await connect({ servers: cfg.natsURL, name: "atlas-browser-worker" });
-console.log(`browser worker escuchando ${cfg.subject} en ${cfg.natsURL} (concurrencia ${cfg.concurrency})`);
+console.log(`browser worker listening on ${cfg.subject} at ${cfg.natsURL} (concurrency ${cfg.concurrency})`);
 
 const sub = nc.subscribe(cfg.subject, {
   queue: "browser",
   callback: (err, msg: Msg) => {
     if (err) {
-      console.error("error de suscripción:", err.message);
+      console.error("subscription error:", err.message);
       return;
     }
     void handle(msg);
@@ -24,7 +24,7 @@ const sub = nc.subscribe(cfg.subject, {
 async function handle(msg: Msg): Promise<void> {
   const req = parseRequest(msg.data);
   if (!req) {
-    msg.respond(encodeReply({ ok: false, code: "invalid_request", error: 'se esperaba {"url": "..."}' }));
+    msg.respond(encodeReply({ ok: false, code: "invalid_request", error: 'expected {"url": "..."}' }));
     return;
   }
   let reply: Reply;
@@ -37,14 +37,14 @@ async function handle(msg: Msg): Promise<void> {
       reply = { ok: false, code: err.code, error: err.message };
     } else {
       console.error("error inesperado:", err);
-      reply = { ok: false, code: "render_failed", error: "no se pudo renderizar la página" };
+      reply = { ok: false, code: "render_failed", error: "could not render the page" };
     }
     console.log(`fallo ${req.url} code=${reply.ok ? "" : reply.code}`);
   }
   msg.respond(encodeReply(reply));
 }
 
-// Apagado ordenado: deja de aceptar peticiones, termina las que están en curso y cierra el navegador.
+// Graceful shutdown: stops accepting requests, finishes the ones in progress and closes the browser.
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;

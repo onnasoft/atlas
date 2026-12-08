@@ -1,6 +1,6 @@
--- Índice de documentos procesados: versión, hash del contenido y duplicados.
--- El contenido en sí vive en el almacenamiento (atlas-storage); aquí solo está lo necesario para
--- decidir si un documento es nuevo, cambió o es copia de otro.
+-- Index of processed documents: version, content hash and duplicates.
+-- The content itself lives in storage (atlas-storage); here is only what is needed to
+-- decide whether a document is new, changed or a copy of another.
 CREATE TABLE documents (
     id           TEXT PRIMARY KEY,                 -- SHA-256 de la URL canónica
     url          TEXT        NOT NULL,

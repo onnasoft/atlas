@@ -1,12 +1,12 @@
-// Package relevance mide la calidad de la búsqueda con juicios de relevancia hechos por personas.
+// Package relevance measures search quality with relevance judgments made by people.
 //
-// Un juicio asigna a un fragmento que devolvió una consulta una nota: 0 (no relevante), 1 (relevante)
-// o 2 (muy relevante). Con esas notas se calculan tres métricas por consulta:
-//   - nDCG@k: qué tan cerca del orden ideal quedaron los resultados, con más peso a los muy relevantes.
-//   - MRR: 1 dividido entre la posición del primer resultado relevante.
-//   - Recall@k: qué fracción de los relevantes juzgados aparece en los primeros k.
+// A judgment gives a chunk returned by a query a grade: 0 (not relevant), 1 (relevant)
+// or 2 (highly relevant). With those grades three metrics are computed per query:
+//   - nDCG@k: how close the results are to the ideal order, giving more weight to highly relevant ones.
+//   - MRR: 1 divided by the position of the first relevant result.
+//   - Recall@k: what fraction of the judged relevant chunks appears in the first k.
 //
-// Un fragmento que la búsqueda devuelve y que nadie juzgó cuenta como no relevante, y se reporta aparte.
+// A chunk the search returns and that nobody judged counts as not relevant, and is reported separately.
 package relevance
 
 import (
@@ -14,24 +14,24 @@ import (
 	"sort"
 )
 
-// Grade es la nota de relevancia: 0, 1 o 2.
+// Grade is the relevance grade: 0, 1 or 2.
 type Grade = int
 
-// MaxGrade es la nota más alta.
+// MaxGrade is the highest grade.
 const MaxGrade Grade = 2
 
-// Score son las métricas de una consulta.
+// Score holds the metrics of a query.
 type Score struct {
 	NDCG     float64
 	MRR      float64
 	Recall   float64
-	Unjudged int // resultados que la búsqueda devolvió y no se juzgaron
+	Unjudged int // results the search returned that were not judged
 }
 
-// Evaluate calcula las métricas de una consulta. ranked son las notas de los resultados en el orden
-// que devolvió la búsqueda (0 para los no juzgados); judged son las notas de todos los juzgados de la
-// consulta, aunque no aparezcan en ranked; k es la profundidad de la evaluación.
-// ok es false si la consulta no tiene ningún relevante juzgado: nDCG y recall no están definidos.
+// Evaluate computes the metrics of a query. ranked are the grades of the results in the order
+// the search returned (0 for unjudged ones); judged are the grades of all the judged chunks of the
+// query, even if they do not appear in ranked; k is the depth of the evaluation.
+// ok is false if the query has no judged relevant chunk: nDCG and recall are not defined.
 func Evaluate(ranked []Grade, judged []Grade, k int) (s Score, ok bool) {
 	if k < 1 {
 		k = 1
@@ -73,7 +73,7 @@ func Evaluate(ranked []Grade, judged []Grade, k int) (s Score, ok bool) {
 	return s, true
 }
 
-// dcgOf suma (2^g − 1) / log2(posición + 1) para cada nota.
+// dcgOf sums (2^g − 1) / log2(position + 1) for each grade.
 func dcgOf(grades []Grade) float64 {
 	var sum float64
 	for i, g := range grades {
@@ -84,7 +84,7 @@ func dcgOf(grades []Grade) float64 {
 	return sum
 }
 
-// Summary es el promedio de las métricas sobre un conjunto de consultas juzgadas.
+// Summary is the average of the metrics over a set of judged queries.
 type Summary struct {
 	Queries int
 	NDCG    float64
@@ -92,7 +92,7 @@ type Summary struct {
 	Recall  float64
 }
 
-// Mean promedia los puntajes válidos (las consultas sin relevantes juzgados no entran).
+// Mean averages the valid scores (queries without judged relevant chunks are left out).
 func Mean(scores []Score) Summary {
 	var s Summary
 	for _, sc := range scores {

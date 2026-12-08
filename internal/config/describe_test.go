@@ -6,12 +6,12 @@ import (
 )
 
 func TestSectionsNoMuestraSecretos(t *testing.T) {
-	c := Config{StorageToken: "token-secreto", DatabaseURL: "postgres://u:clave@h/db", NATSURL: "nats://u:otra@h"}
+	c := Config{StorageToken: "token-secret", DatabaseURL: "postgres://u:pass@h/db", NATSURL: "nats://u:other@h"}
 	for _, sec := range c.Sections() {
 		for _, row := range sec.Rows {
-			for _, s := range []string{"token-secreto", "clave", "otra"} {
+			for _, s := range []string{"token-secret", "pass", "other"} {
 				if strings.Contains(row.Value, s) {
-					t.Errorf("%s: el valor %q se muestra", row.Label, row.Value)
+					t.Errorf("%s: the value %q is shown", row.Label, row.Value)
 				}
 			}
 		}
@@ -25,6 +25,6 @@ func TestSectionsNoMuestraSecretos(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("el token definido debe marcarse como configured")
+		t.Error("a set token must be marked as configured")
 	}
 }

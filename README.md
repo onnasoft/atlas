@@ -104,7 +104,7 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Enforce crawling scope and per-domain limits.
 
 ### Phase 2 — Persistence and scheduling
-- [ ] Define persistence contracts for crawl state, documents, and index records.
+- [x] Define persistence contracts for crawl state, documents, and index records. (Contracts in `internal/crawler/state.go` (`CrawlState`) and `internal/document/document.go` (`Index`, `Sink`); conformance tests in `internal/contract`, which PostgreSQL satisfies.)
 - [x] Implement persistent crawling state and URL deduplication.
 - [x] Track URL processing states.
 - [x] Implement retries and backoff.
@@ -143,34 +143,34 @@ The architecture is intentionally designed to evolve without requiring every com
 ### Phase 6 — Semantic and hybrid retrieval
 - [x] Select and configure an embedding model and its dimensions. (`@cf/baai/bge-m3`, 1024.)
 - [x] Implement the embedding provider, initially using Workers AI or an external model. (Workers AI, inside the storage.)
-- [x] Generate embeddings for document chunks. (Un vector por fragmento, desplegado en el Worker.)
+- [x] Generate embeddings for document chunks. (One vector per chunk, deployed in the Worker.)
 - [x] Provision Cloudflare Vectorize and define its index configuration. (`atlas-documents-m3`, 1024, coseno.)
 - [x] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
 - [x] Store stable document and chunk identifiers in Vectorize metadata.
 - [x] Implement semantic search and resolve vector results back to documents in D1.
 - [x] Combine lexical and vector results in a hybrid retrieval pipeline. (`POST /v1/search/hybrid`, Reciprocal Rank Fusion.)
 - [x] Define ranking, score normalization, and tie-breaking behavior.
-- [x] Implement idempotent retries for partial indexing failures. (Estado `pending` y `reindex`.)
+- [x] Implement idempotent retries for partial indexing failures. (`pending` and `reindex` states.)
 - [x] Track indexing states and reconcile D1 records with Vectorize. (`chunks.embedding_model`, `reindex`.)
 - [x] Implement incremental updates and stale-vector cleanup.
-- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Medidos: latencia y throughput, ver abajo. Pendiente: recall y calidad de ranking, porque no hay un conjunto de consultas juzgadas para la búsqueda híbrida.)
-  - Latencia (Worker, 10 consultas × 3 repeticiones): léxica p50 262 ms, p95 297 ms; híbrida p50 760 ms, p95 1194 ms.
-  - Throughput de indexación (20 documentos, 120 fragmentos, secuencial): 54 s en total, 2,2 fragmentos/s, 0,37 documentos/s.
+- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Measured: latency and throughput, see below. Pending: recall and ranking quality, because there is no set of judged queries for hybrid search.)
+  - Latency (Worker, 10 queries × 3 repetitions): lexical p50 262 ms, p95 297 ms; hybrid p50 760 ms, p95 1194 ms.
+  - Indexing throughput (20 documents, 120 chunks, sequential): 54 s in total, 2.2 chunks/s, 0.37 documents/s.
 
 ### Phase 7 — Integrations
-- [x] Implement an MCP adapter. (`POST /mcp`, JSON-RPC 2.0 sobre HTTP, protocolo 2025-06-18; `internal/mcp`.)
+- [x] Implement an MCP adapter. (`POST /mcp`, JSON-RPC 2.0 over HTTP, protocol 2025-06-18; `internal/mcp`.)
 - [x] Expose a search tool for AI agents. (`search_documents`: `query`, `limit`, `mode` lexical|hybrid, `language`.)
-  - Acceso con `Authorization: Bearer <token>`, definido en `ATLAS_MCP_TOKEN`. Sin token, el endpoint no existe.
-- [ ] Explore a conversational interface. (Pendiente: decidir si basta con el endpoint MCP o si hace falta un chat en el panel.)
-- [ ] Evaluate additional integrations. (Pendiente: evaluación de otros conectores.)
+  - Access with `Authorization: Bearer <token>`, defined in `ATLAS_MCP_TOKEN`. Without a token, the endpoint does not exist.
+- [ ] Explore a conversational interface. (Pending: decide whether the MCP endpoint is enough or whether a chat in the panel is needed.)
+- [ ] Evaluate additional integrations. (Pending: evaluation of other connectors.)
 
 ### Phase 8 — Browser Worker
-- [x] Implement the TypeScript worker. (`browser-worker/`, Node 22+, sin paso de compilación.)
-- [x] Integrate Playwright. (`playwright-core` con el Chrome del sistema; `ATLAS_BROWSER_EXECUTABLE`.)
+- [x] Implement the TypeScript worker. (`browser-worker/`, Node 22+, no build step.)
+- [x] Integrate Playwright. (`playwright-core` with the system Chrome; `ATLAS_BROWSER_EXECUTABLE`.)
 - [x] Define communication between the Go core and browser workers. (NATS request/reply en `atlas.browser.render`, cola `browser`; JSON `{url}` → `{ok, status, html, truncated}` o `{ok:false, code, error}`.)
-- [x] Add execution limits and worker lifecycle management. (Concurrencia, tiempo máximo por página, reinicio del navegador tras `ATLAS_BROWSER_MAX_RENDERS`, apagado ordenado con drenaje.)
-- Proxy del navegador: `ATLAS_BROWSER_PROXY` (servidor), con `ATLAS_BROWSER_PROXY_USER` y `ATLAS_BROWSER_PROXY_PASS` desde el entorno. Sin `ATLAS_BROWSER_PROXY`, el worker ignora el proxy del sistema.
-- El crawler delega en el worker cuando una página HTML tiene menos de `crawler.browser.min_text` caracteres sin JavaScript (por defecto 200). Si el worker falla, se conserva el HTML original. Se activa con `crawler.browser.enabled: true`.
+- [x] Add execution limits and worker lifecycle management. (Concurrency, maximum time per page, browser restart after `ATLAS_BROWSER_MAX_RENDERS`, graceful shutdown with draining.)
+- Browser proxy: `ATLAS_BROWSER_PROXY` (server), with `ATLAS_BROWSER_PROXY_USER` and `ATLAS_BROWSER_PROXY_PASS` from the environment. Without `ATLAS_BROWSER_PROXY`, the worker ignores the system proxy.
+- The crawler delegates to the worker when an HTML page has fewer than `crawler.browser.min_text` characters without JavaScript (default 200). If the worker fails, the original HTML is kept. It is enabled with `crawler.browser.enabled: true`.
 
 ## Design Principles
 
@@ -215,12 +215,12 @@ Secrets do not go in the YAML file. Write them as `${VARIABLE}` and Atlas reads 
 ```yaml
 server:
   addr: ":8080"
-  log_format: text        # text o json
-  cookie_secure: false    # true si sirves Atlas por HTTPS
+  log_format: text        # text or json
+  cookie_secure: false    # true if you serve Atlas over HTTPS
 
 admin:
   username: admin@example.com
-  password_hash: ${ATLAS_ADMIN_PASSWORD_HASH}   # viene de .env
+  password_hash: ${ATLAS_ADMIN_PASSWORD_HASH}   # comes from .env
 ```
 
 | Key | Default | Description |
@@ -302,8 +302,8 @@ Revisits are incremental: Atlas sends `If-None-Match` and `If-Modified-Since`, a
 Start a local NATS server with JetStream and a PostgreSQL database (both require Docker):
 
 ```bash
-make nats       # NATS en el puerto 4222
-make postgres   # PostgreSQL 16 en el puerto 5433
+make nats       # NATS on port 4222
+make postgres   # PostgreSQL 16 on port 5433
 ```
 
 `make postgres` uses port 5433 so it does not clash with a PostgreSQL server already listening on 5432. Put the connection string in `.env` (see `.env.example`), then enable the crawler in `atlas.yaml`:
@@ -372,8 +372,8 @@ Documents are stored by [atlas-storage-cloudflare](../atlas-storage-cloudflare),
 
 ```yaml
 storage:
-  url: "https://atlas-storage.<tu-subdominio>.workers.dev"   # vacío: no se usa
-  token: ${ATLAS_STORAGE_TOKEN}                              # viene de .env
+  url: "https://atlas-storage.<your-subdomain>.workers.dev"   # empty: not used
+  token: ${ATLAS_STORAGE_TOKEN}                              # comes from .env
 ```
 
 | Key | Description |

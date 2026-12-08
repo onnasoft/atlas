@@ -10,22 +10,22 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// buscadorFijo devuelve, para cada consulta, los fragmentos en el orden dado. hibrido, si no es nil,
-// reemplaza el orden de la búsqueda híbrida; si no, la híbrida devuelve lo mismo que la léxica.
-type buscadorFijo struct {
+// fixedSearcher returns, for each query, the chunks in the given order. hybrid, if not nil,
+// replaces the order of the hybrid search; otherwise the hybrid search returns the same as the lexical one.
+type fixedSearcher struct {
 	hits    map[string][]string
 	hibrido map[string][]string
 	err     error
 }
 
-func (b buscadorFijo) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
+func (b fixedSearcher) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
 	if b.err != nil {
 		return search.Page{}, b.err
 	}
 	return paginaDe(b.hits[q.Text]), nil
 }
 
-func (b buscadorFijo) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+func (b fixedSearcher) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
 	if b.hibrido == nil {
 		return b.LexicalSearch(ctx, q)
 	}
@@ -43,10 +43,10 @@ func paginaDe(ids []string) search.Page {
 	return search.Page{Hits: hits}
 }
 
-// almacenMemoria guarda los juicios en un mapa.
-type almacenMemoria map[string]map[string]Grade
+// memoryStore keeps the judgments in a map.
+type memoryStore map[string]map[string]Grade
 
-func (a almacenMemoria) Set(_ context.Context, j Judgment) error {
+func (a memoryStore) Set(_ context.Context, j Judgment) error {
 	if a[j.Query] == nil {
 		a[j.Query] = map[string]Grade{}
 	}
@@ -54,12 +54,12 @@ func (a almacenMemoria) Set(_ context.Context, j Judgment) error {
 	return nil
 }
 
-func (a almacenMemoria) Clear(_ context.Context, query, chunkID string) error {
+func (a memoryStore) Clear(_ context.Context, query, chunkID string) error {
 	delete(a[query], chunkID)
 	return nil
 }
 
-func (a almacenMemoria) ForQuery(_ context.Context, query string) (map[string]Grade, error) {
+func (a memoryStore) ForQuery(_ context.Context, query string) (map[string]Grade, error) {
 	out := map[string]Grade{}
 	for k, v := range a[query] {
 		out[k] = v
@@ -67,7 +67,7 @@ func (a almacenMemoria) ForQuery(_ context.Context, query string) (map[string]Gr
 	return out, nil
 }
 
-func (a almacenMemoria) Queries(_ context.Context) ([]string, error) {
+func (a memoryStore) Queries(_ context.Context) ([]string, error) {
 	var qs []string
 	for q, m := range a {
 		if len(m) > 0 {
@@ -79,16 +79,16 @@ func (a almacenMemoria) Queries(_ context.Context) ([]string, error) {
 }
 
 func TestReportUsaLosJuiciosYCuentaLoNoJuzgadoComoNoRelevante(t *testing.T) {
-	st := almacenMemoria{}
-	// Consulta "a": el resultado 2 es muy relevante y aparece segundo; el 1 no se devuelve.
+	st := memoryStore{}
+	// Query "a": result 2 is highly relevant and appears second; 1 is not returned.
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c1", Grade: 1})
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c2", Grade: 2})
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c3", Grade: 0})
-	// Consulta "b" sin ningún relevante juzgado: no es evaluable.
+	// Query "b" with no judged relevant chunk: it is not evaluable.
 	st.Set(t.Context(), Judgment{Query: "b", ChunkID: "x", Grade: 0})
 
-	busq := buscadorFijo{hits: map[string][]string{
-		"a": {"c3", "c2", "nuevo"}, // "nuevo" no está juzgado: cuenta como 0
+	busq := fixedSearcher{hits: map[string][]string{
+		"a": {"c3", "c2", "new"}, // "new" is not judged: counts as 0
 		"b": {"x"},
 	}}
 	results, cmp, err := Report(t.Context(), busq, st, 10)
@@ -107,31 +107,31 @@ func TestReportUsaLosJuiciosYCuentaLoNoJuzgadoComoNoRelevante(t *testing.T) {
 	// DCG = 3/log2(3) = 1.89279; IDCG = 3 + 1/log2(3) = 3.63093; nDCG = 0.52140
 	wantNDCG := (3 / math.Log2(3)) / (3 + 1/math.Log2(3))
 	if math.Abs(a.Lexical.Score.NDCG-wantNDCG) > 1e-9 {
-		t.Errorf("nDCG = %f, quiero %f", a.Lexical.Score.NDCG, wantNDCG)
+		t.Errorf("nDCG = %f, want %f", a.Lexical.Score.NDCG, wantNDCG)
 	}
-	// Relevantes juzgados: c1 y c2. Solo c2 se devuelve, así que recall = 1/2.
+	// Judged relevant chunks: c1 and c2. Only c2 is returned, so recall = 1/2.
 	if math.Abs(a.Lexical.Score.MRR-0.5) > 1e-9 || math.Abs(a.Lexical.Score.Recall-0.5) > 1e-9 {
 		t.Errorf("MRR=%f recall=%f", a.Lexical.Score.MRR, a.Lexical.Score.Recall)
 	}
 
 	if results[1].Lexical.Evaluable {
-		t.Errorf("consulta b sin relevantes no debe ser evaluable: %+v", results[1])
+		t.Errorf("query b without relevant chunks must not be evaluable: %+v", results[1])
 	}
 	if cmp.Lexical.Queries != 1 || math.Abs(cmp.Lexical.NDCG-wantNDCG) > 1e-9 {
-		t.Errorf("resumen léxico = %+v (solo cuenta la consulta evaluable)", cmp.Lexical)
+		t.Errorf("lexical summary = %+v (only the evaluable query counts)", cmp.Lexical)
 	}
-	// Sin orden híbrido propio, ambos modos coinciden.
+	// Without its own hybrid order, both modes match.
 	if cmp.Hybrid.Queries != 1 || math.Abs(cmp.Hybrid.NDCG-cmp.Lexical.NDCG) > 1e-9 {
-		t.Errorf("sin orden híbrido propio, resumen híbrido = %+v, léxico = %+v", cmp.Hybrid, cmp.Lexical)
+		t.Errorf("without its own hybrid order, hybrid summary = %+v, lexical = %+v", cmp.Hybrid, cmp.Lexical)
 	}
 }
 
 func TestReportComparaLexicoConHibrido(t *testing.T) {
-	st := almacenMemoria{}
+	st := memoryStore{}
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c1", Grade: 2})
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c2", Grade: 0})
-	// Léxico encuentra c2 primero; híbrido pone c1 (muy relevante) primero.
-	busq := buscadorFijo{
+	// Lexical finds c2 first; hybrid puts c1 (highly relevant) first.
+	busq := fixedSearcher{
 		hits:    map[string][]string{"a": {"c2", "c1"}},
 		hibrido: map[string][]string{"a": {"c1", "c2"}},
 	}
@@ -140,17 +140,17 @@ func TestReportComparaLexicoConHibrido(t *testing.T) {
 		t.Fatal(err)
 	}
 	if results[0].Lexical.Score.MRR != 0.5 || results[0].Hybrid.Score.MRR != 1 {
-		t.Errorf("MRR léxico %f, híbrido %f; quiero 0.5 y 1", results[0].Lexical.Score.MRR, results[0].Hybrid.Score.MRR)
+		t.Errorf("lexical MRR %f, hybrid %f; want 0.5 and 1", results[0].Lexical.Score.MRR, results[0].Hybrid.Score.MRR)
 	}
 	if cmp.Hybrid.NDCG <= cmp.Lexical.NDCG {
-		t.Errorf("el híbrido debe puntuar más alto: léxico %f, híbrido %f", cmp.Lexical.NDCG, cmp.Hybrid.NDCG)
+		t.Errorf("hybrid must score higher: lexical %f, hybrid %f", cmp.Lexical.NDCG, cmp.Hybrid.NDCG)
 	}
 }
 
 func TestReportPropagaErrorDelBuscador(t *testing.T) {
-	st := almacenMemoria{}
+	st := memoryStore{}
 	st.Set(t.Context(), Judgment{Query: "a", ChunkID: "c1", Grade: 1})
-	if _, _, err := Report(t.Context(), buscadorFijo{err: errors.New("caído")}, st, 10); err == nil {
-		t.Error("un fallo de la búsqueda debe llegar al llamador")
+	if _, _, err := Report(t.Context(), fixedSearcher{err: errors.New("down")}, st, 10); err == nil {
+		t.Error("a search failure must reach the caller")
 	}
 }

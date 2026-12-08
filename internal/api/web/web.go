@@ -1,5 +1,5 @@
-// Package web contiene las plantillas, los assets estáticos y la página de presentación embebidos
-// en el binario, de modo que Atlas se distribuye como un único archivo.
+// Package web contains the templates, the static assets and the landing page, embedded
+// in the binary, so that Atlas is distributed as a single file.
 package web
 
 import (
@@ -9,7 +9,7 @@ import (
 	"io/fs"
 )
 
-// Index es la página de presentación pública en "/".
+// Index is the public landing page at "/".
 //
 //go:embed index.html
 var Index []byte
@@ -17,8 +17,8 @@ var Index []byte
 //go:embed templates static
 var assets embed.FS
 
-// pages tiene un conjunto de plantillas por página. Cada conjunto parsea el layout base y solo
-// los componentes que usa, así cada página define su propio bloque "body" sin conflictos.
+// pages has a set of templates per page. Each set parses the base layout and only
+// the components it uses, so each page defines its own "body" block without conflicts.
 var pages = map[string]*template.Template{}
 
 func init() {
@@ -85,7 +85,7 @@ func init() {
 	))
 }
 
-// Render ejecuta la página completa (layout base incluido) y devuelve el HTML.
+// Render runs the full page (base layout included) and returns the HTML.
 func Render(page string, data any) ([]byte, error) {
 	t, ok := pages[page]
 	if !ok {
@@ -98,8 +98,8 @@ func Render(page string, data any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// RenderPartial ejecuta un fragmento (una plantilla "define") de una página, sin el layout.
-// Lo usa HTMX para actualizar solo una parte de la interfaz.
+// RenderPartial runs a fragment (a "define" template) of a page, without the layout.
+// HTMX uses it to update only one part of the interface.
 func RenderPartial(page, name string, data any) ([]byte, error) {
 	t, ok := pages[page]
 	if !ok {
@@ -112,7 +112,7 @@ func RenderPartial(page, name string, data any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// StaticFS devuelve los assets estáticos (css, js, imágenes) con la raíz en static/.
+// StaticFS returns the static assets (css, js, images) rooted at static/.
 func StaticFS() fs.FS {
 	sub, err := fs.Sub(assets, "static")
 	if err != nil {

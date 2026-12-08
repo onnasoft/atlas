@@ -21,13 +21,13 @@ func TestPaginaRastreadoresMuestraLaRevisitaYReindexar(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(body)
-	for _, quiero := range []string{
+	for _, want := range []string{
 		`hx-post="/admin/crawlers/revisit"`,
 		`hx-post="/admin/crawlers/reindex"`, "Reindex now",
 		`<option value="24h" selected>Every day</option>`, `<option value="168h">Every week</option>`,
 	} {
-		if !strings.Contains(html, quiero) {
-			t.Errorf("falta en la página: %s", quiero)
+		if !strings.Contains(html, want) {
+			t.Errorf("missing from the page: %s", want)
 		}
 	}
 }

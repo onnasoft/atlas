@@ -24,32 +24,32 @@ const (
 	msgDomainUnresolved  = "The domain does not resolve. Check the spelling."
 )
 
-// IndexingHandler atiende la pantalla de indexación: revisar el robots.txt de un dominio, iniciar su
-// indexación y ver cómo va.
+// IndexingHandler serves the indexing screen: checking a domain's robots.txt, starting its
+// indexing and checking how it is going.
 type IndexingHandler struct {
-	Crawl     CrawlAdmin                          // nil si el rastreador está desactivado
-	Fetcher   *crawler.Fetcher                    // nil si no hay descargador; sin él no se revisa robots.txt
-	UserAgent string                              // el mismo que usa el rastreador
+	Crawl     CrawlAdmin                          // nil if the crawler is disabled
+	Fetcher   *crawler.Fetcher                    // nil if there is no downloader; without it robots.txt is not checked
+	UserAgent string                              // the same one the crawler uses
 	HostCheck func(context.Context, string) error // nil: crawler.CheckPublicHost
 }
 
-// indexingPage son los datos de la página completa.
+// indexingPage is the data of the full page.
 type indexingPage struct {
 	pageData
 	Enabled bool
 	Notice  string
 }
 
-// indexingNotice es un aviso en un fragmento; Warn lo muestra como advertencia.
+// indexingNotice is a notice in a fragment; Warn shows it as a warning.
 type indexingNotice struct {
 	Message string
 	Warn    bool
 }
 
-// robotsView es el resultado de revisar robots.txt de un dominio.
+// robotsView is the result of checking a domain's robots.txt.
 type robotsView struct {
-	Domain   string // host, para mostrar
-	RootURL  string // raíz del sitio con su esquema; es lo que se envía para indexar
+	Domain   string // host, for display
+	RootURL  string // site root with its scheme; this is what is sent to index
 	Label    string
 	Report   crawler.RobotsReport
 	CanStart bool
@@ -57,7 +57,7 @@ type robotsView struct {
 	Warn     bool
 }
 
-// progressRow es una fila de la tabla de progreso.
+// progressRow is a row of the progress table.
 type progressRow struct {
 	Host      string
 	Pending   int
@@ -70,7 +70,7 @@ type progressRow struct {
 	Last      string
 }
 
-// Page muestra la pantalla de indexación.
+// Page shows the indexing screen.
 func (h *IndexingHandler) Page(c *gin.Context) {
 	_, sess, _ := currentSession(c)
 	data := indexingPage{
@@ -86,7 +86,7 @@ func (h *IndexingHandler) Page(c *gin.Context) {
 	renderHTML(c, http.StatusOK, "indexing", data)
 }
 
-// Robots descarga el robots.txt del dominio y lo resume. No indexa nada.
+// Robots downloads the domain's robots.txt and summarizes it. It indexes nothing.
 func (h *IndexingHandler) Robots(c *gin.Context) {
 	base, err := h.domain(c)
 	if err != nil {
@@ -100,7 +100,7 @@ func (h *IndexingHandler) Robots(c *gin.Context) {
 
 	rep, err := crawler.InspectRobots(c.Request.Context(), h.Fetcher, base.Scheme, base.Host, h.UserAgent)
 	if err != nil {
-		logger.Default.With("host", base.Host).With("error", err.Error()).Warning("no se pudo descargar robots.txt")
+		logger.Default.With("host", base.Host).With("error", err.Error()).Warning("could not download robots.txt")
 		renderPartialHTML(c, "indexing", "indexing_robots", robotsView{
 			Domain: base.Host, Notice: fmt.Sprintf("Could not download robots.txt from %s.", base.Host), Warn: true,
 		})
@@ -111,7 +111,7 @@ func (h *IndexingHandler) Robots(c *gin.Context) {
 	})
 }
 
-// Start añade el dominio al alcance del rastreador, que empieza a indexarlo.
+// Start adds the domain to the crawler's scope, which starts indexing it.
 func (h *IndexingHandler) Start(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "indexing", "indexing_notice", indexingNotice{Message: msgIndexingNoCrawler, Warn: true})
@@ -128,7 +128,7 @@ func (h *IndexingHandler) Start(c *gin.Context) {
 	case errors.Is(err, crawler.ErrSeedExists):
 		renderPartialHTML(c, "indexing", "indexing_notice", indexingNotice{Message: base.Host + " is already being indexed."})
 	case err != nil:
-		logger.Default.With("host", base.Host).With("error", err.Error()).Error("no se pudo iniciar la indexación")
+		logger.Default.With("host", base.Host).With("error", err.Error()).Error("could not start indexing")
 		renderPartialHTML(c, "indexing", "indexing_notice", indexingNotice{
 			Message: "The domain was saved but could not be queued. It will be queued when Atlas restarts.", Warn: true,
 		})
@@ -137,7 +137,7 @@ func (h *IndexingHandler) Start(c *gin.Context) {
 	}
 }
 
-// Progress muestra la tabla de progreso de cada dominio. La página la recarga cada pocos segundos.
+// Progress shows the progress table of each domain. The page reloads it every few seconds.
 func (h *IndexingHandler) Progress(c *gin.Context) {
 	if h.Crawl == nil {
 		renderPartialHTML(c, "indexing", "indexing_notice", indexingNotice{Message: msgIndexingNoCrawler, Warn: true})
@@ -145,7 +145,7 @@ func (h *IndexingHandler) Progress(c *gin.Context) {
 	}
 	summaries, err := h.Crawl.Progress(c.Request.Context())
 	if err != nil {
-		logger.Default.With("error", err.Error()).Error("no se pudo leer el progreso de la indexación")
+		logger.Default.With("error", err.Error()).Error("could not read the indexing progress")
 		renderPartialHTML(c, "indexing", "indexing_notice", indexingNotice{Message: "Could not read progress.", Warn: true})
 		return
 	}
@@ -165,7 +165,7 @@ func (h *IndexingHandler) Progress(c *gin.Context) {
 	renderPartialHTML(c, "indexing", "indexing_progress", rows)
 }
 
-// domain lee el campo domain del formulario y devuelve la raíz del sitio, o un error para el usuario.
+// domain reads the domain field of the form and returns the site root, or an error for the user.
 func (h *IndexingHandler) domain(c *gin.Context) (*url.URL, error) {
 	raw := strings.TrimSpace(c.PostForm("domain"))
 	if raw == "" {
@@ -191,7 +191,7 @@ func (h *IndexingHandler) domain(c *gin.Context) (*url.URL, error) {
 	return &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}, nil
 }
 
-// verdictLabel explica el veredicto de robots.txt en una frase para la persona que decide.
+// verdictLabel explains the robots.txt verdict in one sentence for the person who decides.
 func verdictLabel(v string) string {
 	switch v {
 	case crawler.VerdictAllowed:

@@ -8,7 +8,7 @@ import (
 	"github.com/onnasoft/atlas/internal/natstest"
 )
 
-func TestFrontierEntregaIntentos(t *testing.T) {
+func TestFrontierDeliversAttempts(t *testing.T) {
 	nc := natstest.Conn(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -32,14 +32,14 @@ func TestFrontierEntregaIntentos(t *testing.T) {
 	select {
 	case got := <-entregas:
 		if got != task {
-			t.Errorf("entregado %+v, quiero %+v", got, task)
+			t.Errorf("delivered %+v, want %+v", got, task)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("el intento no llegó al consumidor")
+		t.Fatal("the attempt did not reach the consumer")
 	}
 }
 
-func TestBackoffCrece(t *testing.T) {
+func TestBackoffGrows(t *testing.T) {
 	casos := map[int]time.Duration{
 		1:  30 * time.Second,
 		2:  time.Minute,
@@ -50,14 +50,14 @@ func TestBackoffCrece(t *testing.T) {
 	}
 	for intento, want := range casos {
 		if got := Backoff(intento); got != want {
-			t.Errorf("Backoff(%d) = %v, quiero %v", intento, got, want)
+			t.Errorf("Backoff(%d) = %v, want %v", intento, got, want)
 		}
 	}
 }
 
-// Una revisita tiene el mismo URL e intento que el despacho anterior: debe entregarse igual y no
-// descartarse como duplicado por la ventana de JetStream.
-func TestFrontierNoDescartaRevisitas(t *testing.T) {
+// A revisit has the same URL and attempt as the previous dispatch: it must be delivered anyway and not
+// be discarded as a duplicate by the JetStream window.
+func TestFrontierDoesNotDropRevisits(t *testing.T) {
 	nc := natstest.Conn(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

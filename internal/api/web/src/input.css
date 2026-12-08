@@ -1,12 +1,12 @@
 /*
- * Fuente de Tailwind CSS. El archivo compilado es static/css/app.css; se regenera con `make css`.
- * Las plantillas se escanean para generar solo las clases que se usan.
+ * Tailwind CSS source. The compiled file is static/css/app.css; it is regenerated with `make css`.
+ * The templates are scanned to generate only the classes that are used.
  */
 @import "tailwindcss";
 
 @source "../templates";
 
-/* Indicadores de carga de HTMX: el elemento se muestra mientras la petición está en curso. */
+/* HTMX loading indicators: the element is shown while the request is in progress. */
 .htmx-indicator {
   display: none;
 }
@@ -17,7 +17,7 @@
   display: none;
 }
 
-/* Alpine.js oculta los elementos con x-cloak hasta que se inicializa. */
+/* Alpine.js hides the elements with x-cloak until it is initialized. */
 [x-cloak] {
   display: none !important;
 }
