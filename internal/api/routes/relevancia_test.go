@@ -16,6 +16,10 @@ import (
 // buscadorRelevancia devuelve siempre los mismos resultados.
 type buscadorRelevancia struct{}
 
+func (b buscadorRelevancia) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	return b.LexicalSearch(ctx, q)
+}
+
 func (buscadorRelevancia) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
 	return search.Page{Hits: []search.Hit{
 		{ChunkID: "c1", DocumentID: "d1", URL: "https://a.org/cache", Title: "Caché <b>HTTP</b>",

@@ -44,6 +44,35 @@ func TestAdminBusquedaEscapaElTextoDeLasPaginas(t *testing.T) {
 	}
 }
 
+func TestAdminBusquedaFiltraPorIdiomaYModoHibrido(t *testing.T) {
+	b := &fakeBusqueda{}
+	r := appConRastreador(t, routes.Deps{Search: b, DocIndex: &fakeIndex{items: muestra()}})
+	cookie, _ := sesionAdmin(t, r)
+
+	page := send(r, http.MethodGet, "/admin/search?q=guia", nil, nil, cookie)
+	if !strings.Contains(page.Body.String(), `<option value="en">en</option>`) || !strings.Contains(page.Body.String(), `<option value="es">es</option>`) {
+		t.Errorf("el selector de idioma debe listar los idiomas del índice: %s", page.Body.String())
+	}
+
+	rec := send(r, http.MethodGet, "/admin/search-results?q=guia&mode=hybrid&language=es", nil, nil, cookie)
+	if !b.hibrida || b.consulta.Language != "es" {
+		t.Errorf("hybrid+es: hibrida=%v, consulta %+v", b.hibrida, b.consulta)
+	}
+	if !strings.Contains(rec.Body.String(), "hybrid, top") || !strings.Contains(rec.Body.String(), "in es") {
+		t.Errorf("resultados híbridos: %s", rec.Body.String())
+	}
+
+	send(r, http.MethodGet, "/admin/search-results?q=guia&mode=lexical&language=en", nil, nil, cookie)
+	if b.hibrida || b.consulta.Language != "en" {
+		t.Errorf("lexical+en: hibrida=%v, consulta %+v", b.hibrida, b.consulta)
+	}
+	// Un modo desconocido usa el léxico.
+	send(r, http.MethodGet, "/admin/search-results?q=guia&mode=raro", nil, nil, cookie)
+	if b.hibrida {
+		t.Errorf("un modo desconocido debe usar el léxico")
+	}
+}
+
 func TestAdminBusquedaSinConsultaNoLlamaAlAlmacenamiento(t *testing.T) {
 	b := &fakeBusqueda{}
 	r := appConRastreador(t, routes.Deps{Search: b})

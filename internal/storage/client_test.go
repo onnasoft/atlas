@@ -225,3 +225,36 @@ func TestClienteEnviaIdiomoEnDocumentoYBusqueda(t *testing.T) {
 		t.Error("sin idioma no se envía el campo")
 	}
 }
+
+func TestHybridSearchEnviaFiltrosYDecodificaResultados(t *testing.T) {
+	var cuerpo map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/search/hybrid", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer secreto" {
+			http.Error(w, "no autorizado", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&cuerpo)
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{
+			"document_id": "abc", "chunk_id": "c1", "url": "https://a.org/", "title": "A",
+			"heading": "H", "ordinal": 2, "language": "es", "snippet": "hola <mark>mundo</mark>", "score": 0.9,
+		}}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c := New(srv.URL, "secreto")
+	page, err := c.HybridSearch(context.Background(), search.Query{Text: "mundo", Limit: 5, Language: "es", Offset: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cuerpo["query"] != "mundo" || cuerpo["language"] != "es" || cuerpo["limit"] != float64(5) {
+		t.Errorf("cuerpo enviado: %+v", cuerpo)
+	}
+	if _, ok := cuerpo["offset"]; ok {
+		t.Errorf("el híbrido no admite offset; no debe enviarse: %+v", cuerpo)
+	}
+	if len(page.Hits) != 1 || page.Hits[0].Language != "es" || page.Hits[0].Ordinal != 2 || page.Total != 1 {
+		t.Errorf("página = %+v", page)
+	}
+}

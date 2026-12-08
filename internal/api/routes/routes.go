@@ -63,7 +63,7 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/documents-list", docs.List)
 	admin.GET("/documents/:id", docs.Detail)
 
-	as := &handlers.AdminSearchHandler{Searcher: d.Search}
+	as := &handlers.AdminSearchHandler{Searcher: d.Search, Languages: d.DocIndex}
 	admin.GET("/search", as.Page)
 	admin.GET("/search-results", as.Results)
 

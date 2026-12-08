@@ -7,7 +7,7 @@
 <p class="text-sm {{if .Warn}}text-amber-800{{else}}text-emerald-700{{end}}">{{.Notice}}</p>
 {{else if .Searched}}
 {{if .Items}}
-<p class="mb-3 text-xs text-slate-500">{{.Total}} result{{if ne .Total 1}}s{{end}} for “{{.Query}}” · page {{.Page}} of {{.Pages}}</p>
+<p class="mb-3 text-xs text-slate-500">{{.Total}} result{{if ne .Total 1}}s{{end}} for “{{.Query}}”{{if .Language}} in {{.Language}}{{end}}{{if .Hybrid}} · hybrid, top {{.Total}}{{else}} · page {{.Page}} of {{.Pages}}{{end}}</p>
 <ol class="space-y-3">
   {{range .Items}}
   <li class="rounded-xl border border-slate-200 bg-white p-4">
@@ -23,7 +23,7 @@
   {{if .NextURL}}<a href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#resultados" class="text-sky-700 hover:underline">Next →</a>{{else}}<span></span>{{end}}
 </nav>
 {{else}}
-<p class="text-sm text-slate-500">No results for “{{.Query}}”.</p>
+<p class="text-sm text-slate-500">No results for “{{.Query}}”{{if .Language}} in {{.Language}}{{end}}.</p>
 {{end}}
 {{end}}
 {{end}}

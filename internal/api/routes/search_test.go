@@ -19,12 +19,22 @@ type fakeBusqueda struct {
 	mu       sync.Mutex
 	consulta search.Query
 	err      error
+	hibrida  bool // true si la última consulta llegó por HybridSearch
+}
+
+func (f *fakeBusqueda) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	page, err := f.LexicalSearch(ctx, q)
+	f.mu.Lock()
+	f.hibrida = true
+	f.mu.Unlock()
+	return page, err
 }
 
 func (f *fakeBusqueda) LexicalSearch(_ context.Context, q search.Query) (search.Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.consulta = q
+	f.hibrida = false
 	if f.err != nil {
 		return search.Page{}, f.err
 	}

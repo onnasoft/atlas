@@ -174,6 +174,28 @@ func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page
 	return out, nil
 }
 
+// HybridSearch combina la búsqueda de texto con la semántica (RRF). El servicio devuelve solo los
+// primeros q.Limit resultados, sin paginación ni total: Offset no se envía.
+func (c *Client) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	body := map[string]any{"query": q.Text, "limit": q.Limit}
+	if q.Source != "" {
+		body["source"] = q.Source
+	}
+	if q.URLPrefix != "" {
+		body["url_prefix"] = q.URLPrefix
+	}
+	if q.Language != "" {
+		body["language"] = q.Language
+	}
+	var out struct {
+		Results []search.Hit `json:"results"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/search/hybrid", body, &out); err != nil {
+		return search.Page{}, err
+	}
+	return search.Page{Hits: out.Results, Total: len(out.Results), Limit: q.Limit}, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {

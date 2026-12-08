@@ -18,6 +18,7 @@ import (
 // Searcher es lo que la API de búsqueda necesita del almacenamiento. *storage.Client lo cumple.
 type Searcher interface {
 	LexicalSearch(ctx context.Context, q search.Query) (search.Page, error)
+	HybridSearch(ctx context.Context, q search.Query) (search.Page, error)
 }
 
 const (
