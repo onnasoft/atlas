@@ -1,0 +1,37 @@
+{{define "body"}}
+<div x-data="{ collapsed: false, mobileOpen: false }" class="flex h-full min-h-screen bg-slate-100 text-slate-900">
+  {{template "sidebar" .}}
+
+  <div x-show="mobileOpen" x-cloak @click="mobileOpen = false"
+       class="fixed inset-0 z-30 bg-slate-950/60 md:hidden" aria-hidden="true"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    {{template "app_header" .}}
+
+    <main class="flex-1 p-6 lg:p-8">
+      <div class="max-w-5xl">
+        <p class="text-sm font-medium text-sky-600">Crawling</p>
+        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Crawlers</h1>
+        <p class="mt-2 text-slate-600">
+          The domains Atlas is crawling, with their progress. Stopping a domain keeps the documents already saved.
+        </p>
+
+        {{if .Notice}}
+        <div role="alert" class="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{.Notice}}</div>
+        {{end}}
+
+        {{if .Enabled}}
+        <section class="mt-8" aria-labelledby="dominios-titulo">
+          <div class="flex items-center justify-between">
+            <h2 id="dominios-titulo" class="text-sm font-semibold text-slate-900">Domains</h2>
+            <span class="text-xs text-slate-500">Refreshes every 5 seconds</span>
+          </div>
+          <div id="aviso" class="mt-3" aria-live="polite"></div>
+          <div id="dominios" class="mt-3" hx-get="/admin/crawlers/list" hx-trigger="load, every 5s"></div>
+        </section>
+        {{end}}
+      </div>
+    </main>
+  </div>
+</div>
+{{end}}

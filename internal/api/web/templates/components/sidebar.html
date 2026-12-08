@@ -29,11 +29,11 @@
     </a>
 
     {{/* Future sections: visible but inactive until their module exists. */}}
-    <span class="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-500" aria-disabled="true" title="Coming soon">
+    <a href="/admin/crawlers"{{if eq .Active "crawlers"}} aria-current="page"{{end}}
+       class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium {{if eq .Active "crawlers"}}bg-slate-800 text-white{{else}}text-slate-400 hover:bg-slate-800/60 hover:text-slate-100{{end}}">
       <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      <span class="flex-1" :class="collapsed && 'md:hidden'">Crawlers</span>
-      <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-400" :class="collapsed && 'md:hidden'">Soon</span>
-    </span>
+      <span :class="collapsed && 'md:hidden'">Crawlers</span>
+    </a>
     <span class="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-500" aria-disabled="true" title="Coming soon">
       <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
       <span class="flex-1" :class="collapsed && 'md:hidden'">Documents</span>

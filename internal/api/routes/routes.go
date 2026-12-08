@@ -56,6 +56,11 @@ func Register(r *gin.Engine, d Deps) {
 	admin.POST("/crawl/seeds", crawl.AddSeed)
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
 
+	cr := &handlers.CrawlersHandler{Crawl: d.Crawl}
+	admin.GET("/crawlers", cr.Page)
+	admin.GET("/crawlers/list", cr.List)
+	admin.POST("/crawlers/stop", cr.Stop)
+
 	ix := &handlers.IndexingHandler{Crawl: d.Crawl, Fetcher: d.Fetcher, UserAgent: d.UserAgent, HostCheck: d.HostCheck}
 	admin.GET("/indexing", ix.Page)
 	admin.POST("/indexing/robots", ix.Robots)

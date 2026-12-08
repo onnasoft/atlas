@@ -1,0 +1,51 @@
+{{define "crawlers_notice"}}
+<p class="text-sm {{if .Warn}}text-amber-800{{else}}text-emerald-700{{end}}">{{.Message}}</p>
+{{end}}
+
+{{define "crawlers_list"}}
+{{if .}}
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-left text-sm">
+    <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+      <tr>
+        <th scope="col" class="px-4 py-2 font-medium">Domain</th>
+        <th scope="col" class="px-4 py-2 font-medium">Documents</th>
+        <th scope="col" class="px-4 py-2 font-medium">Done</th>
+        <th scope="col" class="px-4 py-2 font-medium">Pending</th>
+        <th scope="col" class="px-4 py-2 font-medium">In flight</th>
+        <th scope="col" class="px-4 py-2 font-medium">Failed</th>
+        <th scope="col" class="px-4 py-2 font-medium">Dead</th>
+        <th scope="col" class="px-4 py-2 font-medium">Last activity</th>
+        <th scope="col" class="px-4 py-2 font-medium"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {{range .}}
+      <tr>
+        <td class="px-4 py-2">
+          <p class="font-medium text-slate-900">{{.Host}}</p>
+          <p class="text-xs text-slate-500">added {{.Added}}</p>
+        </td>
+        <td class="px-4 py-2 tabular-nums">{{.Documents}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Done}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Pending}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.InFlight}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Failed}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Dead}}</td>
+        <td class="px-4 py-2 text-xs text-slate-500">{{.Last}}</td>
+        <td class="px-4 py-2 text-right">
+          <form hx-post="/admin/crawlers/stop" hx-target="#aviso" hx-swap="innerHTML"
+                hx-confirm="Stop crawling {{.Host}}? Pending pages will be skipped. Saved documents stay.">
+            <input type="hidden" name="host" value="{{.Host}}">
+            <button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Stop</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="text-sm text-slate-500">No domains are being crawled. Add one from the Indexing page.</p>
+{{end}}
+{{end}}
