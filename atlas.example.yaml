@@ -1,0 +1,28 @@
+# Copia este archivo a atlas.yaml y ajústalo.
+# Configuración de Atlas. Los secretos no van aquí: se escriben como ${VARIABLE} y se leen de .env.
+
+server:
+  addr: ":8080"
+  log_format: text
+  # true solo si sirves Atlas por HTTPS
+  cookie_secure: false
+
+admin:
+  username: admin@example.com
+  # Hash bcrypt de la contraseña (recomendado): viene de .env
+  password_hash: ${ATLAS_ADMIN_PASSWORD_HASH}
+
+nats:
+  url: nats://127.0.0.1:4222
+
+crawler:
+  enabled: false
+  user_agent: "AtlasBot/0.1 (+https://github.com/onnasoft/atlas)"
+  max_depth: 3
+  max_pages_per_host: 1000
+  delay: 1s
+  workers: 4
+
+storage:
+  url: "https://atlas-storage.<tu-subdominio>.workers.dev"
+  token: ${ATLAS_STORAGE_TOKEN}

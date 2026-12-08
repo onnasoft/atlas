@@ -18,7 +18,7 @@ type CrawlAdmin interface {
 	ListSeeds(ctx context.Context) ([]crawler.Seed, error)
 }
 
-const msgCrawlDisabled = "El rastreador está desactivado. Activa ATLAS_CRAWL_ENABLED=true."
+const msgCrawlDisabled = "El rastreador está desactivado. Activa crawler.enabled en atlas.yaml."
 
 // CrawlHandler atiende la administración de las semillas del rastreador.
 type CrawlHandler struct {

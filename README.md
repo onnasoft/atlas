@@ -28,6 +28,8 @@ Atlas
 │   ├── queue/
 │   ├── document/
 │   ├── indexing/
+│   ├── embeddings/
+│   ├── storage/
 │   ├── search/
 │   └── api/
 │       ├── handlers/
@@ -44,8 +46,10 @@ Atlas
 | Scheduler | Coordinates crawling tasks and revisit schedules |
 | Queue | Manages pending and processing jobs |
 | Document | Represents and normalizes collected content |
-| Indexing | Processes documents and builds searchable indexes |
-| Search | Retrieves relevant indexed content |
+| Indexing | Processes documents, creates chunks, and coordinates index updates |
+| Embeddings | Generates vector representations through a provider interface |
+| Storage | Defines provider-independent persistence and retrieval contracts |
+| Search | Combines lexical and semantic retrieval and ranks results |
 | API | Exposes Atlas functionality to external applications |
 
 ### Crawling strategy
@@ -75,10 +79,16 @@ The Browser Worker will be an optional execution component. The Go crawler remai
 | Technology | Purpose |
 |---|---|
 | Go | Core engine and HTTP API |
-| PostgreSQL | Metadata, crawling state, and persistent job queue |
+| NATS JetStream | Persistent crawling queue and task delivery |
+| Cloudflare D1 | Document content, metadata, chunks, and full-text search |
+| Cloudflare Vectorize | Semantic vector index |
+| Cloudflare Workers | Storage adapter exposing D1 and Vectorize to Atlas |
+| Workers AI or external model | Embedding generation |
 | TypeScript | Browser Worker |
 | Playwright | JavaScript-rendered page retrieval |
 | Gin | HTTP API framework |
+
+Atlas accesses storage through provider interfaces. The initial Cloudflare implementation uses an HTTP adapter running as a Worker, so the Go core does not depend directly on D1 or Vectorize APIs. PostgreSQL may be added as an alternative provider if a concrete requirement justifies it.
 
 The architecture is intentionally designed to evolve without requiring every component to become a distributed service from the beginning.
 
@@ -94,40 +104,64 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Enforce crawling scope and per-domain limits.
 
 ### Phase 2 — Persistence and scheduling
-- [ ] Integrate PostgreSQL.
-- [ ] Implement persistent crawling jobs.
+- [ ] Define persistence contracts for crawl state, documents, and index records.
+- [ ] Implement persistent crawling state and URL deduplication.
 - [ ] Track URL processing states.
 - [ ] Implement retries and backoff.
 - [ ] Recover abandoned jobs.
 - [ ] Schedule incremental revisits.
+- [ ] Keep the crawling queue on NATS JetStream; do not couple it to the document storage provider.
 
 ### Phase 3 — Content processing
 - [ ] Implement HTML content extraction.
 - [ ] Support Markdown content negotiation.
 - [ ] Normalize documents.
 - [ ] Detect duplicate content.
-- [ ] Store document metadata and content.
+- [ ] Define stable document IDs and versioning.
+- [ ] Implement chunking with stable chunk IDs.
+- [ ] Define document and chunk schemas independently of the storage backend.
 
-### Phase 4 — Search engine
-- [ ] Implement lexical indexing.
-- [ ] Add BM25-based retrieval.
-- [ ] Expose search through the API.
+### Phase 4 — Storage foundation
+- [ ] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
+- [ ] Define an `EmbeddingProvider` interface independent of storage.
+- [ ] Implement the Cloudflare storage adapter as a Worker with authenticated internal endpoints.
+- [ ] Configure D1 for documents, chunks, metadata, and index state.
+- [ ] Add D1 schema migrations and indexes.
+- [ ] Enable and configure SQLite FTS5 in D1 for lexical search.
+- [ ] Implement idempotent document and chunk upserts.
+- [ ] Add deletion and document-version update behavior.
+- [ ] Add integration tests for the Worker adapter and D1 operations.
+
+### Phase 5 — Search and retrieval
+- [ ] Implement lexical search with D1 FTS5.
+- [ ] Use BM25 ranking and support phrase queries.
+- [ ] Expose text search through the Atlas API.
 - [ ] Add filters and pagination.
-- [ ] Evaluate retrieval relevance.
+- [ ] Evaluate lexical retrieval relevance.
+- [ ] Define a common search result model independent of the search backend.
 
-### Phase 5 — Advanced retrieval
-- [ ] Add semantic search.
-- [ ] Explore hybrid retrieval.
-- [ ] Improve ranking and relevance.
-- [ ] Implement incremental index updates.
+### Phase 6 — Semantic and hybrid retrieval
+- [ ] Select and configure an embedding model and its dimensions.
+- [ ] Implement the embedding provider, initially using Workers AI or an external model.
+- [ ] Generate embeddings for document chunks.
+- [ ] Provision Cloudflare Vectorize and define its index configuration.
+- [ ] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
+- [ ] Store stable document and chunk identifiers in Vectorize metadata.
+- [ ] Implement semantic search and resolve vector results back to documents in D1.
+- [ ] Combine lexical and vector results in a hybrid retrieval pipeline.
+- [ ] Define ranking, score normalization, and tie-breaking behavior.
+- [ ] Implement idempotent retries for partial indexing failures.
+- [ ] Track indexing states and reconcile D1 records with Vectorize.
+- [ ] Implement incremental updates and stale-vector cleanup.
+- [ ] Evaluate recall, ranking quality, latency, and indexing throughput.
 
-### Phase 6 — Integrations
+### Phase 7 — Integrations
 - [ ] Implement an MCP adapter.
 - [ ] Expose a search tool for AI agents.
 - [ ] Explore a conversational interface.
 - [ ] Evaluate additional integrations.
 
-### Phase 7 — Browser Worker
+### Phase 8 — Browser Worker
 - [ ] Implement the TypeScript worker.
 - [ ] Integrate Playwright.
 - [ ] Define communication between the Go core and browser workers.
@@ -140,7 +174,9 @@ The architecture is intentionally designed to evolve without requiring every com
 - **Incremental complexity:** Introduce distributed infrastructure only when actual requirements justify it.
 - **Open source:** Build tools that can be inspected, extended, and improved by the community.
 - **Security by design:** Treat remote content as untrusted input and enforce strict network access policies.
-- **Extensibility:** Keep the core independent of specific AI models and external interfaces.
+- **Extensibility:** Keep the core independent of specific AI models, storage providers, and external interfaces.
+- **Provider independence:** Keep crawling, document processing, embeddings, and search independent of Cloudflare-specific APIs.
+- **Index consistency:** Treat D1 as the source of truth for documents and metadata; treat Vectorize as a derived index that can be rebuilt or reconciled.
 
 ## Security Considerations
 
@@ -167,20 +203,31 @@ Atlas includes a minimal administrative dashboard with a login page and a protec
 
 ### Configuration
 
-Atlas reads its settings from environment variables. For local development, put them in a `.env` file in the project directory: copy `.env.example` to `.env` and edit it. Atlas loads `.env` at startup (a different path can be set with `ATLAS_ENV_FILE`). Variables already set in the real environment take precedence over the file. `.env` is git-ignored because it can contain secrets.
+Atlas reads its settings from **`atlas.yaml`** in the project directory. Copy `atlas.example.yaml` to `atlas.yaml` and edit it. `atlas.yaml` is git-ignored, so each machine keeps its own copy. Set `ATLAS_CONFIG` to use another path.
 
-The initial administrator is configured through environment variables. Credentials are never hardcoded.
+Secrets do not go in the YAML file. Write them as `${VARIABLE}` and Atlas reads the value from the environment. For local development, put the variables in `.env` (copy `.env.example`); Atlas loads it at startup, and variables already set in the real environment take precedence. `.env` is git-ignored. A different path can be set with `ATLAS_ENV_FILE`.
 
-| Variable | Required | Description |
+```yaml
+server:
+  addr: ":8080"
+  log_format: text        # text o json
+  cookie_secure: false    # true si sirves Atlas por HTTPS
+
+admin:
+  username: admin@example.com
+  password_hash: ${ATLAS_ADMIN_PASSWORD_HASH}   # viene de .env
+```
+
+| Key | Default | Description |
 |---|---|---|
-| `ATLAS_ADMIN_USERNAME` | Yes | Username or email of the administrator. |
-| `ATLAS_ADMIN_PASSWORD_HASH` | Yes* | bcrypt hash of the password. Recommended. |
-| `ATLAS_ADMIN_PASSWORD` | Yes* | Plaintext password, hashed at startup. Only for local development. |
-| `ATLAS_COOKIE_SECURE` | No | Set to `true` when serving over HTTPS, so the session cookie is only sent over TLS. Default `false`. |
-| `ATLAS_ADDR` | No | Listen address. Default `:8080`. |
-| `ATLAS_LOG_FORMAT` | No | `text` (default) or `json`. |
+| `server.addr` | `:8080` | Listen address. |
+| `server.log_format` | `text` | `text` or `json`. |
+| `server.cookie_secure` | `false` | Set to `true` when serving over HTTPS, so the session cookie is only sent over TLS. |
+| `admin.username` | — | Username or email of the administrator. |
+| `admin.password_hash` | — | bcrypt hash of the password. Recommended. |
+| `admin.password` | — | Plaintext password, hashed at startup. Only for local development. |
 
-\* Provide either `ATLAS_ADMIN_PASSWORD_HASH` or `ATLAS_ADMIN_PASSWORD`. If neither is set, the login is disabled and Atlas logs a warning.
+Provide either `admin.password_hash` or `admin.password`. If neither is set, the login is disabled and Atlas logs a warning.
 
 Generate a hash with any bcrypt tool, for example:
 
@@ -190,9 +237,9 @@ htpasswd -bnBC 10 "" 'your-password' | tr -d ':\n'
 
 ### Running locally
 
+Put the hash in `.env` as `ATLAS_ADMIN_PASSWORD_HASH=...`, set `admin.username` in `atlas.yaml`, and run:
+
 ```bash
-export ATLAS_ADMIN_USERNAME=admin@example.com
-export ATLAS_ADMIN_PASSWORD='change-me-now'
 make run
 ```
 
@@ -213,7 +260,7 @@ The Tailwind CLI is a standalone binary, so no Node.js is needed. Commit the gen
 ### Security
 
 - Passwords are stored only as bcrypt hashes. Login failures return the same message whether the user exists or not, and the bcrypt check always runs to keep timing similar.
-- Sessions are server-side. The browser only holds a random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when `ATLAS_COOKIE_SECURE=true`). Tokens are stored hashed (SHA-256) and sessions expire after 2 hours of inactivity.
+- Sessions are server-side. The browser only holds a random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when `server.cookie_secure` is `true`). Tokens are stored hashed (SHA-256) and sessions expire after 2 hours of inactivity.
 - The session ID is rotated on login, which prevents session fixation. Logout invalidates the session on the server.
 - Every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) requires a CSRF token bound to the session. HTMX sends it in the `X-CSRF-Token` header and forms send it as `csrf_token`.
 - `/admin` responses carry a Content-Security-Policy and `frame-ancestors 'none'`, and are not cached.
@@ -227,7 +274,7 @@ make test
 
 ## Crawler
 
-The crawler (Phase 1) keeps its URL queue in **NATS JetStream**: every URL to process is published to the `atlas.crawl.urls` subject of the `ATLAS_CRAWL` stream, and workers consume it with explicit acknowledgements. Failed tasks are redelivered up to 5 times.
+The crawler keeps its URL queue in **NATS JetStream**: every URL to process is published to the `atlas.crawl.urls` subject of the `ATLAS_CRAWL` stream, and workers consume it with explicit acknowledgements. Failed tasks are redelivered up to 5 times. This queue is separate from document storage and search indexes.
 
 Start a local NATS server with JetStream (requires Docker):
 
@@ -235,19 +282,18 @@ Start a local NATS server with JetStream (requires Docker):
 make nats
 ```
 
-Then enable the crawler:
+Then enable the crawler in `atlas.yaml`:
 
-Put these in `.env` (see `.env.example`):
-
-```bash
-ATLAS_CRAWL_ENABLED=true
+```yaml
+crawler:
+  enabled: true
 ```
 
 Then run `make run`, sign in to the admin panel, and add the sites to crawl (see below).
 
 ### Managing crawl seeds
 
-A seed is a start URL. Its host becomes part of the crawling scope: the crawler only follows links within hosts that have a seed. Seeds are stored in a NATS KV bucket (`ATLAS_CRAWL_SEEDS`), so they survive restarts. There is one seed per host.
+A seed is a start URL. Its host becomes part of the crawling scope: the crawler only follows links within hosts that have a seed. Seeds are stored in a NATS KV bucket (`ATLAS_CRAWL_SEEDS`, the name of the bucket in NATS), so they survive restarts. There is one seed per host.
 
 These endpoints require an admin session and the CSRF token (header `X-CSRF-Token`, or field `csrf_token` in forms), like the rest of the panel:
 
@@ -259,17 +305,34 @@ These endpoints require an admin session and the CSRF token (header `X-CSRF-Toke
 
 Queued URLs from a removed host are discarded when they are processed.
 
-| Variable | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `ATLAS_NATS_URL` | `nats://127.0.0.1:4222` | NATS server with JetStream. |
-| `ATLAS_CRAWL_ENABLED` | `false` | Starts the crawler. |
-| `ATLAS_CRAWL_USER_AGENT` | `AtlasBot/0.1 (+https://github.com/onnasoft/atlas)` | Sent on every request and used to match `robots.txt` groups. |
-| `ATLAS_CRAWL_MAX_DEPTH` | `3` | Maximum link hops from a seed or sitemap. |
-| `ATLAS_CRAWL_MAX_PAGES_PER_HOST` | `1000` | Pages downloaded per host. |
-| `ATLAS_CRAWL_DELAY` | `1s` | Minimum wait between requests to the same host. A larger `Crawl-delay` from `robots.txt` wins. |
-| `ATLAS_CRAWL_WORKERS` | `4` | Tasks processed in parallel. |
+| `nats.url` | `nats://127.0.0.1:4222` | NATS server with JetStream. |
+| `crawler.enabled` | `false` | Starts the crawler. |
+| `crawler.user_agent` | `AtlasBot/0.1 (+https://github.com/onnasoft/atlas)` | Sent on every request and used to match `robots.txt` groups. |
+| `crawler.max_depth` | `3` | Maximum link hops from a seed or sitemap. |
+| `crawler.max_pages_per_host` | `1000` | Pages downloaded per host. |
+| `crawler.delay` | `1s` | Minimum wait between requests to the same host. A larger `Crawl-delay` from `robots.txt` wins. |
+| `crawler.workers` | `4` | Tasks processed in parallel. |
 
-Limitations for now: the set of seen URLs lives in memory for each run (it moves to PostgreSQL in Phase 2), `.xml.gz` sitemaps are not decompressed, and only `<a href>` links are followed. After a restart, the seeds are queued again, so pages may be fetched twice until Phase 2 adds persistence.
+Limitations for now: the set of seen URLs lives in memory for each run (persistent crawl-state storage is planned for Phase 2), `.xml.gz` sitemaps are not decompressed, and only `<a href>` links are followed. After a restart, the seeds are queued again, so pages may be fetched twice until Phase 2 adds persistence.
+
+## Storage service
+
+Documents are stored by [atlas-storage-cloudflare](../atlas-storage-cloudflare), a Cloudflare Workers project that keeps the text in D1 and the embeddings in Vectorize. Atlas talks to it over HTTP:
+
+```yaml
+storage:
+  url: "https://atlas-storage.<tu-subdominio>.workers.dev"   # vacío: no se usa
+  token: ${ATLAS_STORAGE_TOKEN}                              # viene de .env
+```
+
+| Key | Description |
+|---|---|
+| `storage.url` | Base URL of the deployed service. If empty, storage is not used. |
+| `storage.token` | Bearer token; must match the `STORAGE_TOKEN` secret of the Worker. Required when the URL is set. |
+
+At startup Atlas checks that the service responds and logs a warning if it does not. The Go client lives in `internal/storage`.
 
 ## Project Status
 

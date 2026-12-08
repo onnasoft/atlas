@@ -1,0 +1,178 @@
+// Package storage es el cliente HTTP del servicio atlas-storage (Cloudflare Workers: D1 + Vectorize).
+package storage
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ErrNotFound indica que el documento no existe en el servicio.
+var ErrNotFound = errors.New("documento no encontrado")
+
+// Document es un documento completo guardado en el servicio.
+type Document struct {
+	ID        string         `json:"id"`
+	URL       string         `json:"url"`
+	Title     string         `json:"title"`
+	Content   string         `json:"content"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+// DocumentInput es lo que se envía para crear o actualizar un documento. La identidad es la URL.
+type DocumentInput struct {
+	URL      string         `json:"url"`
+	Title    string         `json:"title,omitempty"`
+	Content  string         `json:"content"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+// PutResult es la respuesta a PutDocument.
+type PutResult struct {
+	ID        string    `json:"id"`
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SearchResult es un resultado de búsqueda semántica.
+type SearchResult struct {
+	ID      string  `json:"id"`
+	URL     string  `json:"url"`
+	Title   string  `json:"title"`
+	Snippet string  `json:"snippet"`
+	Score   float64 `json:"score"`
+}
+
+// Client habla con el servicio atlas-storage. Es seguro para uso concurrente.
+type Client struct {
+	baseURL string
+	token   string
+	http    *http.Client
+}
+
+// APIError es un error devuelto por el servicio con su código HTTP.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("atlas-storage respondió %d: %s", e.Status, e.Message)
+}
+
+// New crea un cliente para baseURL (por ejemplo https://atlas-storage.example.workers.dev) con el token Bearer.
+func New(baseURL, token string) *Client {
+	return &Client{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		token:   token,
+		http:    &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+// Health comprueba que el servicio responde.
+func (c *Client) Health(ctx context.Context) error {
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/health", nil, &out); err != nil {
+		return err
+	}
+	if out.Status != "ok" {
+		return fmt.Errorf("estado inesperado del servicio: %q", out.Status)
+	}
+	return nil
+}
+
+// PutDocument crea o actualiza el documento de in.URL.
+func (c *Client) PutDocument(ctx context.Context, in DocumentInput) (PutResult, error) {
+	var out PutResult
+	err := c.do(ctx, http.MethodPut, "/v1/documents", in, &out)
+	return out, err
+}
+
+// GetDocument devuelve el documento con ese id, o ErrNotFound.
+func (c *Client) GetDocument(ctx context.Context, id string) (Document, error) {
+	var out Document
+	err := c.do(ctx, http.MethodGet, "/v1/documents/"+id, nil, &out)
+	return out, err
+}
+
+// DeleteDocument borra el documento con ese id, o devuelve ErrNotFound.
+func (c *Client) DeleteDocument(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/documents/"+id, nil, nil)
+}
+
+// Search busca documentos parecidos a query. limit va de 1 a 50.
+func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+	var out struct {
+		Results []SearchResult `json:"results"`
+	}
+	body := map[string]any{"query": query, "limit": limit}
+	if err := c.do(ctx, http.MethodPost, "/v1/search", body, &out); err != nil {
+		return nil, err
+	}
+	return out.Results, nil
+}
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if path != "/health" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("conectando con atlas-storage: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrNotFound
+	}
+	if resp.StatusCode == http.StatusNoContent || out == nil {
+		if resp.StatusCode >= 400 {
+			return apiError(resp)
+		}
+		return nil
+	}
+	if resp.StatusCode >= 400 {
+		return apiError(resp)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
+}
+
+func apiError(resp *http.Response) error {
+	var payload struct {
+		Error string `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&payload)
+	msg := payload.Error
+	if msg == "" {
+		msg = http.StatusText(resp.StatusCode)
+	}
+	return &APIError{Status: resp.StatusCode, Message: msg}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nats-io/nats.go"
@@ -14,6 +15,7 @@ import (
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/logger"
+	"github.com/onnasoft/atlas/internal/storage"
 )
 
 func main() {
@@ -33,10 +35,14 @@ func main() {
 		os.Exit(1)
 	}
 	if !authSvc.Configured() {
-		logger.Default.Warning("no hay administrador configurado: define ATLAS_ADMIN_USERNAME y ATLAS_ADMIN_PASSWORD_HASH (o ATLAS_ADMIN_PASSWORD). El login estará deshabilitado.")
+		logger.Default.Warning("no hay administrador configurado: define admin.username y admin.password_hash en atlas.yaml (el hash puede venir de ${ATLAS_ADMIN_PASSWORD_HASH}). El login estará deshabilitado.")
 	}
 	if !cfg.CookieSecure {
-		logger.Default.Warning("las cookies de sesión no son Secure; actívalo con ATLAS_COOKIE_SECURE=true si sirves Atlas por HTTPS")
+		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
+	}
+
+	if cfg.StorageURL != "" {
+		checkStorage(cfg)
 	}
 
 	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
@@ -84,4 +90,16 @@ func startCrawler(cfg config.Config) (*crawler.Crawler, error) {
 	}()
 	logger.Default.Info(fmt.Sprintf("rastreador iniciado con %d worker(s)", cfg.Crawl.Workers))
 	return c, nil
+}
+
+// checkStorage comprueba al arrancar que atlas-storage responde. No detiene Atlas si falla:
+// el almacenamiento se puede recuperar más tarde.
+func checkStorage(cfg config.Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := storage.New(cfg.StorageURL, cfg.StorageToken).Health(ctx); err != nil {
+		logger.Default.Warning("atlas-storage no responde: ", err)
+		return
+	}
+	logger.Default.Info("atlas-storage conectado en " + cfg.StorageURL)
 }
