@@ -9,8 +9,15 @@ export interface Config {
   maxRenders: number;       // después de tantas páginas el navegador se reinicia (evita fugas de memoria)
   userAgent: string;        // se envía en cada página; mismo identificador que el rastreador
   executablePath?: string;  // navegador Chrome/Chromium a usar; si falta, el de Playwright
-  proxy?: string;           // proxy explícito para el navegador; si falta, se ignora el proxy del sistema
+  proxy?: ProxyConfig;      // proxy explícito; si falta, se ignora el proxy del sistema
   allowPrivate: boolean;    // SOLO para pruebas locales: permite hosts privados y de loopback
+}
+
+// ProxyConfig es un proxy con credenciales opcionales. Las credenciales vienen solo del entorno y no se registran.
+export interface ProxyConfig {
+  server: string;
+  username?: string;
+  password?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -23,7 +30,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxRenders: intFrom(env.ATLAS_BROWSER_MAX_RENDERS, 200, 1, 100_000),
     userAgent: env.ATLAS_BROWSER_USER_AGENT || "AtlasBot/0.1 (+https://github.com/onnasoft/atlas)",
     executablePath: env.ATLAS_BROWSER_EXECUTABLE || undefined,
-    proxy: env.ATLAS_BROWSER_PROXY || undefined,
+    proxy: env.ATLAS_BROWSER_PROXY
+      ? {
+          server: env.ATLAS_BROWSER_PROXY,
+          username: env.ATLAS_BROWSER_PROXY_USER || undefined,
+          password: env.ATLAS_BROWSER_PROXY_PASS || undefined,
+        }
+      : undefined,
     allowPrivate: env.ATLAS_BROWSER_ALLOW_PRIVATE === "1",
   };
 }

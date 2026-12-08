@@ -39,7 +39,9 @@ export const launchChromium: Launcher = (cfg) =>
     headless: true,
     executablePath: cfg.executablePath,
     args: ["--disable-dev-shm-usage", ...(cfg.proxy ? [] : ["--no-proxy-server"])],
-    proxy: cfg.proxy ? { server: cfg.proxy } : undefined,
+    proxy: cfg.proxy
+      ? { server: cfg.proxy.server, username: cfg.proxy.username, password: cfg.proxy.password }
+      : undefined,
   });
 
 // slot es un navegador y cuántas páginas usan ahora mismo. Un navegador retirado se cierra cuando
