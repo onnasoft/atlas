@@ -85,6 +85,8 @@ func main() {
 		Crawl:        crawlAdmin,
 		Search:       searcher,
 		Judgments:    judgments,
+		Fetcher:      crawler.NewFetcher(cfg.Crawl.UserAgent),
+		UserAgent:    cfg.Crawl.UserAgent,
 	})
 
 	logger.Default.Info("servidor iniciado en " + cfg.Addr)

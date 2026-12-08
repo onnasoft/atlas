@@ -16,6 +16,7 @@ type CrawlAdmin interface {
 	AddSeed(ctx context.Context, raw string) (crawler.Seed, error)
 	RemoveSeed(ctx context.Context, host string) error
 	ListSeeds(ctx context.Context) ([]crawler.Seed, error)
+	Progress(ctx context.Context) ([]crawler.HostSummary, error)
 }
 
 const msgCrawlDisabled = "The crawler is disabled. Set crawler.enabled in atlas.yaml."

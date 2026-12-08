@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -9,6 +10,7 @@ import (
 	"github.com/onnasoft/atlas/internal/api/middleware"
 	"github.com/onnasoft/atlas/internal/api/web"
 	"github.com/onnasoft/atlas/internal/auth"
+	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/relevance"
 )
 
@@ -16,9 +18,12 @@ import (
 type Deps struct {
 	Auth         *auth.Service
 	CookieSecure bool
-	Crawl        handlers.CrawlAdmin // nil si el rastreador está desactivado
-	Search       handlers.Searcher   // nil si el almacenamiento no está configurado
-	Judgments    relevance.Store     // nil si no hay base de datos
+	Crawl        handlers.CrawlAdmin                 // nil si el rastreador está desactivado
+	Search       handlers.Searcher                   // nil si el almacenamiento no está configurado
+	Judgments    relevance.Store                     // nil si no hay base de datos
+	Fetcher      *crawler.Fetcher                    // descarga robots.txt para la pantalla de indexación
+	UserAgent    string                              // el mismo que usa el rastreador
+	HostCheck    func(context.Context, string) error // nil: solo hosts públicos (crawler.CheckPublicHost)
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -50,6 +55,12 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/crawl/seeds", crawl.ListSeeds)
 	admin.POST("/crawl/seeds", crawl.AddSeed)
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
+
+	ix := &handlers.IndexingHandler{Crawl: d.Crawl, Fetcher: d.Fetcher, UserAgent: d.UserAgent, HostCheck: d.HostCheck}
+	admin.GET("/indexing", ix.Page)
+	admin.POST("/indexing/robots", ix.Robots)
+	admin.POST("/indexing/start", ix.Start)
+	admin.GET("/indexing/progress", ix.Progress)
 
 	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments}
 	admin.GET("/relevance", rel.Page)

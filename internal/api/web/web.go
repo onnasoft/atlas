@@ -35,6 +35,13 @@ func init() {
 		"templates/partials/*.html",
 	))
 
+	pages["indexing"] = template.Must(template.ParseFS(assets,
+		"templates/layouts/base.html",
+		"templates/pages/indexing.html",
+		"templates/components/*.html",
+		"templates/partials/*.html",
+	))
+
 	pages["relevance"] = template.Must(template.ParseFS(assets,
 		"templates/layouts/base.html",
 		"templates/pages/relevance.html",

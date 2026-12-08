@@ -18,8 +18,9 @@ import (
 
 // fakeCrawl es un rastreador en memoria con la misma semántica de errores que el real.
 type fakeCrawl struct {
-	mu    sync.Mutex
-	seeds map[string]crawler.Seed
+	mu      sync.Mutex
+	seeds   map[string]crawler.Seed
+	resumen []crawler.HostSummary
 }
 
 func (f *fakeCrawl) AddSeed(_ context.Context, raw string) (crawler.Seed, error) {
@@ -45,6 +46,10 @@ func (f *fakeCrawl) RemoveSeed(_ context.Context, host string) error {
 	}
 	delete(f.seeds, host)
 	return nil
+}
+
+func (f *fakeCrawl) Progress(_ context.Context) ([]crawler.HostSummary, error) {
+	return f.resumen, nil
 }
 
 func (f *fakeCrawl) ListSeeds(_ context.Context) ([]crawler.Seed, error) {

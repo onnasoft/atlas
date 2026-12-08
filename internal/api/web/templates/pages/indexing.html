@@ -1,0 +1,48 @@
+{{define "body"}}
+<div x-data="{ collapsed: false, mobileOpen: false }" class="flex h-full min-h-screen bg-slate-100 text-slate-900">
+  {{template "sidebar" .}}
+
+  <div x-show="mobileOpen" x-cloak @click="mobileOpen = false"
+       class="fixed inset-0 z-30 bg-slate-950/60 md:hidden" aria-hidden="true"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    {{template "app_header" .}}
+
+    <main class="flex-1 p-6 lg:p-8">
+      <div class="max-w-4xl">
+        <p class="text-sm font-medium text-sky-600">Crawling</p>
+        <h1 class="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Indexing</h1>
+        <p class="mt-2 text-slate-600">
+          Enter a domain to read its robots.txt before indexing it. Atlas follows the same rules when it crawls.
+        </p>
+
+        {{if .Notice}}
+        <div role="alert" class="mt-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">{{.Notice}}</div>
+        {{end}}
+
+        <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="dominio-titulo">
+          <h2 id="dominio-titulo" class="text-sm font-semibold text-slate-900">1. Check a domain</h2>
+          <form hx-post="/admin/indexing/robots" hx-target="#robots" hx-swap="innerHTML" class="mt-3 flex gap-2">
+            <label for="domain" class="sr-only">Domain</label>
+            <input id="domain" name="domain" type="text" required maxlength="253" placeholder="example.com"
+                   class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+            <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Check robots.txt</button>
+          </form>
+          <div id="robots" class="mt-4"></div>
+          <div id="aviso" class="mt-4" aria-live="polite"></div>
+        </section>
+
+        <section class="mt-8" aria-labelledby="progreso-titulo">
+          <div class="flex items-center justify-between">
+            <h2 id="progreso-titulo" class="text-sm font-semibold text-slate-900">2. Progress</h2>
+            <span class="text-xs text-slate-500">Refreshes every 5 seconds</span>
+          </div>
+          {{if .Enabled}}
+          <div id="progreso" class="mt-3" hx-get="/admin/indexing/progress" hx-trigger="load, every 5s"></div>
+          {{end}}
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+{{end}}

@@ -153,3 +153,66 @@ func collect(rows pgx.Rows) ([]crawler.Record, error) {
 	}
 	return out, nil
 }
+
+// Summary cuenta las URLs por host y estado, y los documentos guardados por host.
+func (s *CrawlState) Summary(ctx context.Context) ([]crawler.HostSummary, error) {
+	byHost := map[string]*crawler.HostSummary{}
+	summaryOf := func(host string) *crawler.HostSummary {
+		if h, ok := byHost[host]; ok {
+			return h
+		}
+		h := &crawler.HostSummary{Host: host, States: map[string]int{}}
+		byHost[host] = h
+		return h
+	}
+
+	rows, err := s.pool.Query(ctx, `SELECT host, state, COUNT(*), MAX(updated_at) FROM crawl_urls GROUP BY host, state`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var host, state string
+		var n int
+		var last time.Time
+		if err := rows.Scan(&host, &state, &n, &last); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		h := summaryOf(host)
+		h.States[state] = n
+		if last.After(h.LastActivity) {
+			h.LastActivity = last
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	docs, err := s.pool.Query(ctx, `
+		SELECT substring(url from '^https?://([^/?#]+)') AS host, COUNT(*)
+		  FROM documents GROUP BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer docs.Close()
+	for docs.Next() {
+		var host *string
+		var n int
+		if err := docs.Scan(&host, &n); err != nil {
+			return nil, err
+		}
+		if host != nil {
+			summaryOf(*host).Documents = n
+		}
+	}
+	if err := docs.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]crawler.HostSummary, 0, len(byHost))
+	for _, h := range byHost {
+		out = append(out, *h)
+	}
+	return out, nil
+}

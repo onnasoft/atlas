@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"context"
 	"regexp"
 	"strconv"
 	"strings"
@@ -145,4 +146,69 @@ func compilePattern(p string) *regexp.Regexp {
 		expr += "$"
 	}
 	return regexp.MustCompile(expr)
+}
+
+// Disallows cuenta las reglas Disallow que aplican a userAgent.
+func (r *Robots) Disallows(userAgent string) int {
+	g := r.group(userAgent)
+	if g == nil {
+		return 0
+	}
+	n := 0
+	for _, rule := range g.rules {
+		if !rule.allow {
+			n++
+		}
+	}
+	return n
+}
+
+// Veredictos de RobotsReport.Verdict.
+const (
+	VerdictAllowed  = "allowed"    // robots.txt sin restricciones para Atlas
+	VerdictRestrict = "restricted" // robots.txt con rutas prohibidas para Atlas
+	VerdictNoRobots = "no-robots"  // sin robots.txt (4xx): todo está permitido
+	VerdictBlocked  = "blocked"    // error del servidor (5xx): el rastreador no rastrea el host
+)
+
+// RobotsReport resume el robots.txt de un host para decidir si conviene indexarlo.
+type RobotsReport struct {
+	URL         string        // robots.txt consultado
+	Status      int           // código HTTP de la respuesta
+	Verdict     string        // uno de los Verdict*
+	RootAllowed bool          // si el userAgent puede pedir la raíz del sitio
+	Disallows   int           // reglas Disallow que aplican al userAgent
+	CrawlDelay  time.Duration // Crawl-delay que pide el sitio
+	Sitemaps    []string      // sitemaps declarados en robots.txt
+}
+
+// InspectRobots descarga y resume el robots.txt de host con la misma política que usa el rastreador.
+func InspectRobots(ctx context.Context, f *Fetcher, scheme, host, userAgent string) (RobotsReport, error) {
+	robotsURL := scheme + "://" + host + "/robots.txt"
+	resp, err := f.Get(ctx, robotsURL)
+	if err != nil {
+		return RobotsReport{URL: robotsURL}, err
+	}
+
+	rep := RobotsReport{URL: robotsURL, Status: resp.StatusCode}
+	var r *Robots
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		r = ParseRobots(string(resp.Body))
+		rep.Disallows = r.Disallows(userAgent)
+		rep.Verdict = VerdictAllowed
+		if rep.Disallows > 0 {
+			rep.Verdict = VerdictRestrict
+		}
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		r = ParseRobots("")
+		rep.Verdict = VerdictNoRobots
+	default:
+		r = DisallowAll()
+		rep.Verdict = VerdictBlocked
+	}
+	rep.RootAllowed = r.Allowed(userAgent, "/")
+	rep.CrawlDelay = r.CrawlDelay(userAgent)
+	rep.Sitemaps = r.Sitemaps
+	return rep, nil
 }

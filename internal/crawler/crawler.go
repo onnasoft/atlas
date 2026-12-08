@@ -140,6 +140,32 @@ func (c *Crawler) RemoveSeed(ctx context.Context, host string) error {
 	return c.state.SkipHost(ctx, host)
 }
 
+// Progress devuelve el estado de cada semilla, en el orden de ListSeeds. Un host sin actividad aparece
+// con todos sus contadores en cero.
+func (c *Crawler) Progress(ctx context.Context) ([]HostSummary, error) {
+	seeds, err := c.seeds.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all, err := c.state.Summary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byHost := make(map[string]HostSummary, len(all))
+	for _, h := range all {
+		byHost[h.Host] = h
+	}
+	out := make([]HostSummary, 0, len(seeds))
+	for _, seed := range seeds {
+		h, ok := byHost[seed.Host]
+		if !ok {
+			h = HostSummary{Host: seed.Host, States: map[string]int{}}
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
 // ListSeeds devuelve las semillas guardadas.
 func (c *Crawler) ListSeeds(ctx context.Context) ([]Seed, error) {
 	return c.seeds.list(ctx)

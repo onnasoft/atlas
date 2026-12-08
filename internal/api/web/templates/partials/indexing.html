@@ -1,0 +1,73 @@
+{{define "indexing_robots"}}
+{{if .Notice}}
+<p class="text-sm {{if .Warn}}text-amber-800{{else}}text-slate-700{{end}}">{{.Notice}}</p>
+{{else}}
+<div class="rounded-lg border border-slate-200 p-4">
+  <p class="text-sm font-medium text-slate-900">{{.Domain}}</p>
+  <p class="mt-1 text-sm {{if eq .Report.Verdict "blocked"}}text-red-700{{else if eq .Report.Verdict "restricted"}}text-amber-800{{else}}text-emerald-700{{end}}">{{.Label}}</p>
+  <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Status</dt><dd class="tabular-nums">{{if .Report.Status}}{{.Report.Status}}{{else}}—{{end}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Root allowed</dt><dd>{{if .Report.RootAllowed}}Yes{{else}}No{{end}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Disallow rules</dt><dd class="tabular-nums">{{.Report.Disallows}}</dd></div>
+    <div><dt class="text-xs uppercase tracking-wide text-slate-500">Crawl delay</dt><dd class="tabular-nums">{{if .Report.CrawlDelay}}{{.Report.CrawlDelay}}{{else}}none{{end}}</dd></div>
+  </dl>
+  {{if .Report.Sitemaps}}
+  <p class="mt-3 text-xs uppercase tracking-wide text-slate-500">Sitemaps</p>
+  <ul class="mt-1 space-y-1 text-sm">
+    {{range .Report.Sitemaps}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer" class="break-all text-sky-700 hover:underline">{{.}}</a></li>{{end}}
+  </ul>
+  {{end}}
+  {{if .CanStart}}
+  <form hx-post="/admin/indexing/start" hx-target="#aviso" hx-swap="innerHTML" class="mt-4">
+    <input type="hidden" name="domain" value="{{.RootURL}}">
+    <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">Start indexing</button>
+  </form>
+  {{else}}
+  <p class="mt-4 text-sm text-slate-500">Enable the crawler in atlas.yaml to start indexing.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "indexing_notice"}}
+<p class="text-sm {{if .Warn}}text-amber-800{{else}}text-emerald-700{{end}}">{{.Message}}</p>
+{{end}}
+
+{{define "indexing_progress"}}
+{{if .}}
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-left text-sm">
+    <thead class="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+      <tr>
+        <th scope="col" class="px-4 py-2 font-medium">Domain</th>
+        <th scope="col" class="px-4 py-2 font-medium">Documents</th>
+        <th scope="col" class="px-4 py-2 font-medium">Done</th>
+        <th scope="col" class="px-4 py-2 font-medium">Pending</th>
+        <th scope="col" class="px-4 py-2 font-medium">In flight</th>
+        <th scope="col" class="px-4 py-2 font-medium">Failed</th>
+        <th scope="col" class="px-4 py-2 font-medium">Dead</th>
+        <th scope="col" class="px-4 py-2 font-medium">Skipped</th>
+        <th scope="col" class="px-4 py-2 font-medium">Last activity</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {{range .}}
+      <tr>
+        <td class="px-4 py-2 font-medium text-slate-900">{{.Host}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Documents}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Done}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Pending}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.InFlight}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Failed}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Dead}}</td>
+        <td class="px-4 py-2 tabular-nums">{{.Skipped}}</td>
+        <td class="px-4 py-2 text-xs text-slate-500">{{.Last}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="text-sm text-slate-500">No domains yet. Check one above and start indexing it.</p>
+{{end}}
+{{end}}

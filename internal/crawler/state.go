@@ -55,6 +55,14 @@ type Outcome struct {
 
 // CrawlState es el contrato de persistencia del rastreo. Las implementaciones deben ser seguras
 // para uso concurrente. La cola de trabajo no vive aquí: la transporta NATS JetStream.
+// HostSummary resume el estado del rastreo de un host.
+type HostSummary struct {
+	Host         string
+	States       map[string]int // URLs por estado: pending, in_flight, done, failed, dead, skipped
+	Documents    int            // documentos guardados cuya URL pertenece al host
+	LastActivity time.Time      // última vez que cambió una URL del host; cero si no tiene URLs
+}
+
 type CrawlState interface {
 	// Discover registra una URL nueva como pending. Una URL ya conocida no cambia; la excepción es una
 	// semilla cuyo host fue descartado, que vuelve a pending.
@@ -73,6 +81,9 @@ type CrawlState interface {
 
 	// RecoverExpired devuelve a pending las URLs in_flight cuyo lease venció y devuelve cuántas.
 	RecoverExpired(ctx context.Context, now time.Time) (int64, error)
+
+	// Summary devuelve el resumen de cada host que tiene URLs o documentos.
+	Summary(ctx context.Context) ([]HostSummary, error)
 
 	// SkipHost marca como skipped las URLs de un host que aún no se han procesado.
 	SkipHost(ctx context.Context, host string) error
