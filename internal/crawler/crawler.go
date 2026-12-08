@@ -13,6 +13,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 
+	"github.com/onnasoft/atlas/internal/browser"
 	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/logger"
 )
@@ -45,14 +46,18 @@ func (c *Crawler) excludedByQuery(u *url.URL) bool {
 
 // Crawler coordina el estado persistente, la cola, las descargas y la política de cada host.
 type Crawler struct {
-	cfg      Config
-	state    CrawlState
-	frontier *Frontier
-	fetcher  *Fetcher
-	limiter  *HostLimiter
-	seeds    *seedStore
-	index    document.Index // nil: no se procesa contenido
-	sink     document.Sink  // nil: los documentos se procesan pero no se guardan
+	cfg         Config
+	state       CrawlState
+	frontier    *Frontier
+	fetcher     *Fetcher
+	limiter     *HostLimiter
+	seeds       *seedStore
+	index       document.Index   // nil: no se procesa contenido
+	sink        document.Sink    // nil: los documentos se procesan pero no se guardan
+	browser     browser.Renderer // nil: no se renderiza con JavaScript
+	hostRenders HostRenders      // decisión por host; solo se usa con browser
+	probes      int              // muestras antes de decidir el modo de un host
+	reviseAfter time.Duration    // tras esto, la decisión de un host se vuelve a observar
 
 	mu    sync.RWMutex        // protege scope, hosts y los contadores de páginas
 	scope map[string]struct{} // hosts permitidos: los de las semillas
@@ -313,9 +318,17 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 	revisit := now.Add(c.cfg.RevisitInterval)
 	switch {
 	case resp.StatusCode == 304:
-		// Sin cambios desde la última visita: los enlaces ya se registraron entonces.
-		return Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: 304, FetchedAt: now,
-			ETag: rec.ETag, LastModified: rec.LastModified}, nil
+		// Sin cambios desde la última visita. Solo en hosts que dependen de JavaScript se vuelve a renderizar.
+		out := Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: 304, FetchedAt: now,
+			ETag: rec.ETag, LastModified: rec.LastModified}
+		rdoc, rlinks, ok, err := c.renderUnchanged(ctx, u, now)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !ok {
+			return out, nil
+		}
+		return c.finish(ctx, u.String(), rec.Depth, out, rdoc, rlinks, true)
 	case resp.StatusCode == 404 || resp.StatusCode == 410:
 		// La página ya no existe: se borra lo que se guardó de ella.
 		if c.index != nil {
@@ -342,18 +355,28 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 	}
 
 	doc, links, hasDoc := extract(resp, now)
+	doc, links, hasDoc, err = c.pageContent(ctx, u, resp, now, doc, links, hasDoc)
+	if err != nil {
+		return Outcome{}, err
+	}
+	return c.finish(ctx, u.String(), rec.Depth, out, doc, links, hasDoc)
+}
+
+// finish guarda el documento de una página ya descargada y registra sus enlaces. Si el almacenamiento
+// no responde, devuelve un fallo recuperable: nada se confirma y el reintento lo vuelve a enviar.
+func (c *Crawler) finish(ctx context.Context, pageURL string, depth int, out Outcome, doc document.Document,
+	links []string, hasDoc bool) (Outcome, error) {
 	if hasDoc && c.index != nil {
-		reason, err := c.saveDocument(ctx, doc, u.String())
+		reason, err := c.saveDocument(ctx, doc, pageURL)
 		if err != nil {
 			return Outcome{}, err // fallo de la base: la tarea se reintenta sin perder nada
 		}
 		if reason != "" {
-			return fail(0, reason)
+			return Outcome{State: StateFailed, Reason: reason, FetchedAt: out.FetchedAt}, nil
 		}
 	}
-
 	for _, link := range links {
-		if err := c.discover(ctx, link, rec.Depth+1, "link"); err != nil {
+		if err := c.discover(ctx, link, depth+1, "link"); err != nil {
 			return Outcome{}, err
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/onnasoft/atlas/internal/api/handlers"
 	"github.com/onnasoft/atlas/internal/api/routes"
 	"github.com/onnasoft/atlas/internal/auth"
+	"github.com/onnasoft/atlas/internal/browser"
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/document"
@@ -118,8 +119,12 @@ func startCrawler(cfg config.Config, pool *pgxpool.Pool, sink document.Sink) (*c
 	if err != nil {
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
-	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl,
-		crawler.WithDocuments(store.NewDocuments(pool), sink))
+	opts := []crawler.Option{crawler.WithDocuments(store.NewDocuments(pool), sink)}
+	if b := cfg.CrawlBrowser; b.Enabled {
+		opts = append(opts, crawler.WithBrowser(browser.NewClient(nc, b.Subject, b.Timeout),
+			store.NewHostRenders(pool), b.Probes, b.ReviseAfter))
+	}
+	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl, opts...)
 	if err != nil {
 		nc.Close()
 		return nil, err

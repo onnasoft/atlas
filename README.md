@@ -170,7 +170,7 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Define communication between the Go core and browser workers. (NATS request/reply en `atlas.browser.render`, cola `browser`; JSON `{url}` → `{ok, status, html, truncated}` o `{ok:false, code, error}`.)
 - [x] Add execution limits and worker lifecycle management. (Concurrencia, tiempo máximo por página, reinicio del navegador tras `ATLAS_BROWSER_MAX_RENDERS`, apagado ordenado con drenaje.)
 - Proxy del navegador: `ATLAS_BROWSER_PROXY` (servidor), con `ATLAS_BROWSER_PROXY_USER` y `ATLAS_BROWSER_PROXY_PASS` desde el entorno. Sin `ATLAS_BROWSER_PROXY`, el worker ignora el proxy del sistema.
-- Pendiente: que el crawler en Go delegue en el worker cuando una página no tenga contenido sin JavaScript.
+- El crawler delega en el worker cuando una página HTML tiene menos de `crawler.browser.min_text` caracteres sin JavaScript (por defecto 200). Si el worker falla, se conserva el HTML original. Se activa con `crawler.browser.enabled: true`.
 
 ## Design Principles
 

@@ -33,6 +33,7 @@ type Config struct {
 	NATSURL      string
 	CrawlEnabled bool
 	Crawl        crawler.Config
+	CrawlBrowser CrawlBrowser // renderización con JavaScript vía browser-worker
 
 	StorageURL   string // vacío: no se usa el servicio de almacenamiento
 	StorageToken string
@@ -70,6 +71,13 @@ type file struct {
 		Lease           string `yaml:"lease"`
 		DispatchBatch   int    `yaml:"dispatch_batch"`
 		SkipQueryURLs   bool   `yaml:"skip_query_urls"`
+		Browser         struct {
+			Enabled     bool   `yaml:"enabled"`
+			Subject     string `yaml:"subject"`
+			Timeout     string `yaml:"timeout"`
+			Probes      int    `yaml:"probes"`
+			ReviseAfter string `yaml:"revise_after"`
+		} `yaml:"browser"`
 	} `yaml:"crawler"`
 	Storage struct {
 		URL   string `yaml:"url"`
@@ -175,6 +183,44 @@ func (f file) toConfig() (Config, error) {
 	if revisit <= 0 || lease <= 0 {
 		return Config{}, errors.New("crawler: revisit_interval y lease deben ser mayores que cero")
 	}
+	btimeout := f.Crawler.Browser.Timeout
+	if btimeout == "" {
+		btimeout = "45s"
+	}
+	bt, err := parseDuration("crawler.browser.timeout", btimeout)
+	if err != nil {
+		return Config{}, err
+	}
+	probes := f.Crawler.Browser.Probes
+	if probes == 0 {
+		probes = 3
+	}
+	if probes < 0 {
+		return Config{}, errors.New("crawler.browser.probes no puede ser negativo")
+	}
+	reviseAfter := f.Crawler.Browser.ReviseAfter
+	if reviseAfter == "" {
+		reviseAfter = "720h"
+	}
+	revise, err := parseDuration("crawler.browser.revise_after", reviseAfter)
+	if err != nil {
+		return Config{}, err
+	}
+	if revise <= 0 {
+		return Config{}, errors.New("crawler.browser.revise_after debe ser mayor que cero")
+	}
+	subject := f.Crawler.Browser.Subject
+	if subject == "" {
+		subject = "atlas.browser.render"
+	}
+	cfg.CrawlBrowser = CrawlBrowser{
+		Enabled:     f.Crawler.Browser.Enabled,
+		Subject:     subject,
+		Timeout:     bt,
+		Probes:      probes,
+		ReviseAfter: revise,
+	}
+
 	cfg.Crawl = crawler.Config{
 		UserAgent:       f.Crawler.UserAgent,
 		MaxDepth:        f.Crawler.MaxDepth,
@@ -209,6 +255,15 @@ func parseDuration(field, v string) (time.Duration, error) {
 		return 0, fmt.Errorf("%s debe ser una duración como 1s o 500ms, no %q", field, v)
 	}
 	return d, nil
+}
+
+// CrawlBrowser configura la renderización con JavaScript del rastreador.
+type CrawlBrowser struct {
+	Enabled     bool
+	Subject     string        // asunto NATS de los workers
+	Timeout     time.Duration // espera máxima de la respuesta; mayor que el tiempo máximo del worker
+	Probes      int           // páginas comparadas antes de decidir si un host depende de JavaScript
+	ReviseAfter time.Duration // cada cuánto se vuelve a decidir el modo de un host
 }
 
 // refPattern reconoce referencias ${NOMBRE} a variables de entorno. Los valores que solo contienen
