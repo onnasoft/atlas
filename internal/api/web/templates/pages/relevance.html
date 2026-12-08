@@ -44,6 +44,25 @@
         {{end}}
         {{end}}
 
+        {{if or .Candidates .CanSuggest}}
+        <section class="mt-10" aria-labelledby="candidates-title">
+          <h2 id="candidates-title" class="text-lg font-semibold text-slate-900">Suggested queries</h2>
+          <p class="mt-2 text-sm text-slate-600">Proposed by the assistant from the indexed documents. Approve the queries you want to measure, search each one above to judge its results, then recalculate the report.</p>
+          {{if .CanSuggest}}
+          <form hx-post="/admin/relevance/suggest" hx-target="#suggest-status" hx-swap="innerHTML" class="mt-4">
+            <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Generate suggestions</button>
+            <span class="ml-2 text-xs text-slate-500">This can take a few minutes.</span>
+          </form>
+          <div id="suggest-status" class="mt-2 text-sm" role="status"></div>
+          {{end}}
+          {{if .Candidates}}
+          <ol class="mt-3 space-y-3">
+            {{range .Candidates}}{{template "relevance_candidate" .}}{{end}}
+          </ol>
+          {{end}}
+        </section>
+        {{end}}
+
         <section class="mt-10" aria-labelledby="informe-titulo">
           <div class="flex items-center justify-between gap-4">
             <h2 id="informe-titulo" class="text-lg font-semibold text-slate-900">Report</h2>

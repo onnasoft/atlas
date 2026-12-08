@@ -41,6 +41,8 @@ type Config struct {
 	MCPToken string // empty: the MCP endpoint for agents is not available
 
 	DatabaseURL string // PostgreSQL with the crawl state; required if the crawler is enabled
+
+	Assistant AssistantConfig // proposes evaluation queries with a language model
 }
 
 // file mirrors the structure of atlas.yaml. Default values are loaded before decoding,
@@ -89,6 +91,13 @@ type file struct {
 	Database struct {
 		URL string `yaml:"url"`
 	} `yaml:"database"`
+	Assistant struct {
+		URL        string `yaml:"url"`
+		APIKey     string `yaml:"api_key"`
+		Model      string `yaml:"model"`
+		SampleSize int    `yaml:"sample_size"`
+		Queries    int    `yaml:"queries"`
+	} `yaml:"assistant"`
 }
 
 func defaultFile() file {
@@ -105,6 +114,8 @@ func defaultFile() file {
 	f.Crawler.MaxAttempts = 5
 	f.Crawler.Lease = "5m"
 	f.Crawler.DispatchBatch = 100
+	f.Assistant.SampleSize = 10
+	f.Assistant.Queries = 30
 	return f
 }
 
@@ -157,6 +168,22 @@ func (f file) toConfig() (Config, error) {
 		StorageToken: strings.TrimSpace(f.Storage.Token),
 		MCPToken:     strings.TrimSpace(f.MCP.Token),
 		DatabaseURL:  strings.TrimSpace(f.Database.URL),
+	}
+	cfg.Assistant = AssistantConfig{
+		URL:        strings.TrimSpace(f.Assistant.URL),
+		APIKey:     strings.TrimSpace(f.Assistant.APIKey),
+		Model:      strings.TrimSpace(f.Assistant.Model),
+		SampleSize: f.Assistant.SampleSize,
+		Queries:    f.Assistant.Queries,
+	}
+	if a := cfg.Assistant; a.URL != "" || a.APIKey != "" || a.Model != "" {
+		if a.URL == "" || a.APIKey == "" || a.Model == "" {
+			return Config{}, errors.New("assistant requires url, api_key and model (use ${ATLAS_OPENAI_URL}, ${ATLAS_OPENAI_API_KEY} and ${ATLAS_OPENAI_MODEL})")
+		}
+		cfg.Assistant.Enabled = true
+	}
+	if cfg.Assistant.SampleSize < 1 || cfg.Assistant.Queries < 1 {
+		return Config{}, errors.New("assistant.sample_size and assistant.queries must be at least 1")
 	}
 
 	if cfg.StorageURL != "" && cfg.StorageToken == "" {
@@ -264,6 +291,17 @@ type CrawlBrowser struct {
 	Timeout     time.Duration // maximum wait for the reply; longer than the worker's maximum time
 	Probes      int           // pages compared before deciding whether a host depends on JavaScript
 	ReviseAfter time.Duration // how often a host's mode is decided again
+}
+
+// AssistantConfig configures the assistant that proposes evaluation queries. The provider is chosen by
+// URL: any service that speaks the OpenAI chat format (for example https://openrouter.ai/api/v1).
+type AssistantConfig struct {
+	Enabled    bool
+	URL        string
+	APIKey     string
+	Model      string
+	SampleSize int // documents shown to the model
+	Queries    int // queries requested per run
 }
 
 // refPattern recognizes ${NAME} references to environment variables. Values that only contain

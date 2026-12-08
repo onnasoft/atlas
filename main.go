@@ -11,6 +11,7 @@ import (
 
 	"github.com/onnasoft/atlas/internal/api/handlers"
 	"github.com/onnasoft/atlas/internal/api/routes"
+	"github.com/onnasoft/atlas/internal/assistant"
 	"github.com/onnasoft/atlas/internal/auth"
 	"github.com/onnasoft/atlas/internal/browser"
 	"github.com/onnasoft/atlas/internal/config"
@@ -50,6 +51,7 @@ func main() {
 	// The database stores the crawler state and the relevance judgments.
 	var pool *pgxpool.Pool
 	var judgments relevance.Store
+	var candidates handlers.CandidateReviewer
 	if cfg.DatabaseURL != "" {
 		pool, err = store.Open(context.Background(), cfg.DatabaseURL)
 		if err != nil {
@@ -57,6 +59,7 @@ func main() {
 			os.Exit(1)
 		}
 		judgments = store.NewJudgments(pool)
+		candidates = store.NewCandidateQueries(pool)
 	}
 
 	// Destination of the processed documents: atlas-storage, if it is configured.
@@ -89,6 +92,23 @@ func main() {
 		crawlAdmin = c
 	}
 
+	var suggest func(context.Context) (assistant.Result, error) // nil: the assistant is not configured
+	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
+		a := cfg.Assistant
+		suggest = func(ctx context.Context) (assistant.Result, error) {
+			svc := &assistant.Service{
+				Model:      assistant.NewOpenAI(a.URL, a.APIKey, a.Model),
+				ModelName:  a.Model,
+				Documents:  store.NewDocuments(pool),
+				Content:    storageClient,
+				Candidates: store.NewCandidateQueries(pool),
+				SampleSize: a.SampleSize,
+				Queries:    a.Queries,
+			}
+			return svc.Generate(ctx)
+		}
+	}
+
 	r := gin.New()
 	routes.Register(r, routes.Deps{
 		Auth:         authSvc,
@@ -96,6 +116,8 @@ func main() {
 		Crawl:        crawlAdmin,
 		Search:       searcher,
 		Judgments:    judgments,
+		Candidates:   candidates,
+		Suggest:      suggest,
 		Fetcher:      crawler.NewFetcher(cfg.Crawl.UserAgent),
 		UserAgent:    cfg.Crawl.UserAgent,
 		DocIndex:     docIndex,

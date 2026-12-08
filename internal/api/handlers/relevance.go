@@ -8,10 +8,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/onnasoft/atlas/internal/api/web"
+	"github.com/onnasoft/atlas/internal/assistant"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/relevance"
 	"github.com/onnasoft/atlas/internal/search"
@@ -21,23 +23,38 @@ import (
 const relevanceK = 10
 
 const (
-	msgRelevanceNoSearch = "Search is not available: set storage.url and storage.token in atlas.yaml."
-	msgRelevanceNoDB     = "Judgments are stored in PostgreSQL: set database.url in atlas.yaml."
+	msgRelevanceNoSearch    = "Search is not available: set storage.url and storage.token in atlas.yaml."
+	msgRelevanceNoDB        = "Judgments are stored in PostgreSQL: set database.url in atlas.yaml."
+	msgSuggestNotConfigured = "The assistant is not configured: set the assistant section in atlas.yaml."
 )
 
 // RelevanceHandler serves the relevance judging page and its report.
 type RelevanceHandler struct {
-	Searcher relevance.Searcher // nil if the storage is not configured
-	Store    relevance.Store    // nil if there is no database
+	Searcher   relevance.Searcher // nil if the storage is not configured
+	Store      relevance.Store    // nil if there is no database
+	Candidates CandidateReviewer  // nil if there is no database
+	// Suggest runs the assistant and saves its proposals. nil if the assistant is not configured.
+	SuggestQueries func(ctx context.Context) (assistant.Result, error)
 }
+
+// CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
+type CandidateReviewer interface {
+	List(ctx context.Context) ([]assistant.Stored, error)
+	SetStatus(ctx context.Context, query, status string) (assistant.Stored, bool, error)
+}
+
+// validCandidateStatus lists the statuses a person can set on a candidate query.
+var validCandidateStatus = map[string]bool{"candidate": true, "approved": true, "rejected": true}
 
 // relevancePage is the data for the full page.
 type relevancePage struct {
 	pageData
-	Query   string
-	Notice  string
-	Enabled bool
-	Rows    []judgmentRow
+	Query      string
+	Notice     string
+	Enabled    bool
+	Rows       []judgmentRow
+	Candidates []assistant.Stored
+	CanSuggest bool
 }
 
 // judgmentRow is a search result with its current grade. Grade is -1 if it is unjudged.
@@ -92,6 +109,14 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 		data.Notice = msgRelevanceNoDB
 	default:
 		data.Enabled = true
+		data.CanSuggest = h.SuggestQueries != nil
+		if h.Candidates != nil {
+			cands, err := h.Candidates.List(c.Request.Context())
+			if err != nil {
+				logger.Default.With("error", err.Error()).Error("could not list candidate queries")
+			}
+			data.Candidates = cands
+		}
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
 			rows, err := h.results(c.Request.Context(), data.Query)
 			if err != nil {
@@ -250,4 +275,50 @@ func renderPartialHTML(c *gin.Context, page, name string, data any) {
 		return
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+}
+
+// Review sets the status of a candidate query (candidate, approved or rejected). It replies with the row
+// of that query, which replaces the previous one.
+func (h *RelevanceHandler) Review(c *gin.Context) {
+	if h.Candidates == nil {
+		c.String(http.StatusServiceUnavailable, msgRelevanceNoDB)
+		return
+	}
+	query := strings.TrimSpace(c.PostForm("query"))
+	status := c.PostForm("status")
+	if query == "" || len(query) > maxQueryLength || !validCandidateStatus[status] {
+		c.String(http.StatusBadRequest, "Invalid candidate data.")
+		return
+	}
+	row, found, err := h.Candidates.SetStatus(c.Request.Context(), query, status)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("could not save candidate status")
+		c.String(http.StatusInternalServerError, "Could not save the status.")
+		return
+	}
+	if !found {
+		c.String(http.StatusNotFound, "There is no such suggested query.")
+		return
+	}
+	renderPartialHTML(c, "relevance", "relevance_candidate", row)
+}
+
+// Suggest runs the assistant: it samples indexed documents, asks the model for queries and saves them as
+// candidates. The reply replaces the page so the new list appears; if it fails, the reason is shown instead.
+func (h *RelevanceHandler) Suggest(c *gin.Context) {
+	if h.SuggestQueries == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
+	defer cancel()
+	if _, err := h.SuggestQueries(ctx); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not generate suggested queries")
+		msg := html.EscapeString("Could not generate suggestions: " + err.Error())
+		c.Data(http.StatusOK, "text/html; charset=utf-8",
+			[]byte(`<p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">`+msg+`</p>`))
+		return
+	}
+	c.Header("HX-Refresh", "true")
+	c.Status(http.StatusOK)
 }

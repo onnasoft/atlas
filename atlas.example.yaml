@@ -34,3 +34,12 @@ database:
 storage:
   url: "https://atlas-storage.<tu-subdominio>.workers.dev"
   token: ${ATLAS_STORAGE_TOKEN}
+
+# Assistant that proposes evaluation queries. Any provider that speaks the OpenAI chat format works:
+# set the URL of the provider (for example https://openrouter.ai/api/v1) and its key and model in .env.
+assistant:
+  url: ${ATLAS_OPENAI_URL}
+  api_key: ${ATLAS_OPENAI_API_KEY}
+  model: ${ATLAS_OPENAI_MODEL}
+  sample_size: 10   # documents shown to the model per run
+  queries: 30       # queries proposed per run
