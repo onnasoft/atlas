@@ -9,6 +9,7 @@ import (
 	"github.com/onnasoft/atlas/internal/api/middleware"
 	"github.com/onnasoft/atlas/internal/api/web"
 	"github.com/onnasoft/atlas/internal/auth"
+	"github.com/onnasoft/atlas/internal/relevance"
 )
 
 // Deps son las dependencias que necesitan las rutas.
@@ -17,6 +18,7 @@ type Deps struct {
 	CookieSecure bool
 	Crawl        handlers.CrawlAdmin // nil si el rastreador está desactivado
 	Search       handlers.Searcher   // nil si el almacenamiento no está configurado
+	Judgments    relevance.Store     // nil si no hay base de datos
 }
 
 // Register configura el middleware y todas las rutas de la API y del panel.
@@ -48,6 +50,11 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/crawl/seeds", crawl.ListSeeds)
 	admin.POST("/crawl/seeds", crawl.AddSeed)
 	admin.DELETE("/crawl/seeds/:host", crawl.RemoveSeed)
+
+	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments}
+	admin.GET("/relevancia", rel.Page)
+	admin.POST("/relevancia/juicio", rel.Judge)
+	admin.GET("/relevancia/informe", rel.Report)
 
 	// La búsqueda devuelve contenido rastreado y requiere la misma sesión que el resto del panel.
 	search := &handlers.SearchHandler{Searcher: d.Search}

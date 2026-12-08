@@ -34,6 +34,13 @@ func init() {
 		"templates/components/*.html",
 		"templates/partials/*.html",
 	))
+
+	pages["relevance"] = template.Must(template.ParseFS(assets,
+		"templates/layouts/base.html",
+		"templates/pages/relevance.html",
+		"templates/components/*.html",
+		"templates/partials/*.html",
+	))
 }
 
 // Render ejecuta la página completa (layout base incluido) y devuelve el HTML.

@@ -16,8 +16,11 @@ import (
 	"github.com/onnasoft/atlas/internal/crawler"
 	"github.com/onnasoft/atlas/internal/document"
 	"github.com/onnasoft/atlas/internal/logger"
+	"github.com/onnasoft/atlas/internal/relevance"
 	"github.com/onnasoft/atlas/internal/storage"
 	"github.com/onnasoft/atlas/internal/store"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -43,6 +46,18 @@ func main() {
 		logger.Default.Warning("las cookies de sesión no son Secure; pon server.cookie_secure: true en atlas.yaml si sirves Atlas por HTTPS")
 	}
 
+	// La base de datos guarda el estado del rastreador y los juicios de relevancia.
+	var pool *pgxpool.Pool
+	var judgments relevance.Store
+	if cfg.DatabaseURL != "" {
+		pool, err = store.Open(context.Background(), cfg.DatabaseURL)
+		if err != nil {
+			logger.Default.Error("no se pudo abrir la base de datos: ", err)
+			os.Exit(1)
+		}
+		judgments = store.NewJudgments(pool)
+	}
+
 	// Destino de los documentos procesados: atlas-storage, si está configurado.
 	var sink document.Sink
 	var searcher handlers.Searcher
@@ -55,7 +70,7 @@ func main() {
 
 	var crawlAdmin handlers.CrawlAdmin // nil: el rastreador está desactivado
 	if cfg.CrawlEnabled {
-		c, err := startCrawler(cfg, sink)
+		c, err := startCrawler(cfg, pool, sink)
 		if err != nil {
 			logger.Default.Error("no se pudo iniciar el rastreador: ", err)
 			os.Exit(1)
@@ -69,6 +84,7 @@ func main() {
 		CookieSecure: cfg.CookieSecure,
 		Crawl:        crawlAdmin,
 		Search:       searcher,
+		Judgments:    judgments,
 	})
 
 	logger.Default.Info("servidor iniciado en " + cfg.Addr)
@@ -79,23 +95,17 @@ func main() {
 }
 
 // startCrawler conecta con NATS y ejecuta el rastreador en segundo plano.
-func startCrawler(cfg config.Config, sink document.Sink) (*crawler.Crawler, error) {
+func startCrawler(cfg config.Config, pool *pgxpool.Pool, sink document.Sink) (*crawler.Crawler, error) {
 	ctx := context.Background()
 
-	pool, err := store.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return nil, err
-	}
 	nc, err := nats.Connect(cfg.NATSURL, nats.Name("atlas"))
 	if err != nil {
-		pool.Close()
 		return nil, fmt.Errorf("NATS en %s: %w", cfg.NATSURL, err)
 	}
 	c, err := crawler.New(ctx, nc, store.NewCrawlState(pool), cfg.Crawl,
 		crawler.WithDocuments(store.NewDocuments(pool), sink))
 	if err != nil {
 		nc.Close()
-		pool.Close()
 		return nil, err
 	}
 

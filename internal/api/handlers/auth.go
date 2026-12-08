@@ -34,6 +34,7 @@ type pageData struct {
 	Username  string
 	Initial   string
 	Error     string
+	Active    string // sección activa de la barra lateral; vacío es Overview
 }
 
 // LoginPage muestra el formulario de acceso. Crea una sesión anónima para el token CSRF del login,

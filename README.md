@@ -137,7 +137,7 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Use BM25 ranking and support phrase queries.
 - [x] Expose text search through the Atlas API.
 - [x] Add filters and pagination.
-- [ ] Evaluate lexical retrieval relevance.
+- [ ] Evaluate lexical retrieval relevance. Tooling done: `/admin/relevancia` lets you judge results (0/1/2) and reports nDCG@10, MRR and recall@10 per query and on average. Pending: judge a real corpus until the numbers are trusted as a baseline.
 - [x] Define a common search result model independent of the search backend.
 
 ### Phase 6 — Semantic and hybrid retrieval
