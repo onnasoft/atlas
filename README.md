@@ -143,17 +143,17 @@ The architecture is intentionally designed to evolve without requiring every com
 ### Phase 6 — Semantic and hybrid retrieval
 - [x] Select and configure an embedding model and its dimensions. (`@cf/baai/bge-m3`, 1024.)
 - [x] Implement the embedding provider, initially using Workers AI or an external model. (Workers AI, inside the storage.)
-- [ ] Generate embeddings for document chunks.
-- [ ] Provision Cloudflare Vectorize and define its index configuration.
-- [ ] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
-- [ ] Store stable document and chunk identifiers in Vectorize metadata.
-- [ ] Implement semantic search and resolve vector results back to documents in D1.
-- [ ] Combine lexical and vector results in a hybrid retrieval pipeline.
-- [ ] Define ranking, score normalization, and tie-breaking behavior.
-- [ ] Implement idempotent retries for partial indexing failures.
-- [ ] Track indexing states and reconcile D1 records with Vectorize.
-- [ ] Implement incremental updates and stale-vector cleanup.
-- [ ] Evaluate recall, ranking quality, latency, and indexing throughput.
+- [x] Generate embeddings for document chunks. (Un vector por fragmento, en el Worker; pendiente de desplegar.)
+- [x] Provision Cloudflare Vectorize and define its index configuration. (`atlas-documents-m3`, 1024, coseno.)
+- [x] Implement vector upserts, queries, and deletions through the Cloudflare Worker.
+- [x] Store stable document and chunk identifiers in Vectorize metadata.
+- [x] Implement semantic search and resolve vector results back to documents in D1.
+- [x] Combine lexical and vector results in a hybrid retrieval pipeline. (`POST /v1/search/hybrid`, Reciprocal Rank Fusion.)
+- [x] Define ranking, score normalization, and tie-breaking behavior.
+- [x] Implement idempotent retries for partial indexing failures. (Estado `pending` y `reindex`.)
+- [x] Track indexing states and reconcile D1 records with Vectorize. (`chunks.embedding_model`, `reindex`.)
+- [x] Implement incremental updates and stale-vector cleanup.
+- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Pendiente: no hay un conjunto de consultas juzgadas para la búsqueda híbrida ni medición de latencia.)
 
 ### Phase 7 — Integrations
 - [ ] Implement an MCP adapter.
