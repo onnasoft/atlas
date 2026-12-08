@@ -74,3 +74,38 @@ func (d *Documents) Commit(ctx context.Context, doc document.Document, rec docum
 		doc.ID, doc.URL, doc.ContentHash, rec.Version, rec.DuplicateOf, len(doc.Chunks), doc.Title)
 	return err
 }
+
+// Find devuelve los IDs de los documentos descargados desde esa URL.
+func (d *Documents) Find(ctx context.Context, url string) ([]string, error) {
+	rows, err := d.pool.Query(ctx, `SELECT id FROM documents WHERE url = $1`, url)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// Remove borra el documento del índice y deja de marcar como duplicados a los que apuntaban a él.
+// Los duplicados no se enviaron al almacenamiento, así que no hay contenido que corregir allí.
+func (d *Documents) Remove(ctx context.Context, id string) error {
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op tras Commit
+	if _, err := tx.Exec(ctx, `UPDATE documents SET duplicate_of = '' WHERE duplicate_of = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM documents WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

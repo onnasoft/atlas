@@ -79,3 +79,47 @@ func TestDocumentsCommitEsIdempotente(t *testing.T) {
 		t.Errorf("tras confirmar dos veces: %+v", again)
 	}
 }
+
+func TestDocumentsFindYRemove(t *testing.T) {
+	ctx := t.Context()
+	pool := storetest.Pool(t)
+	idx := store.NewDocuments(pool)
+	a := docPrueba("https://f.org/x", "contenido de x")
+	b := docPrueba("https://f.org/y", "contenido de x")
+	recA, _ := idx.Lookup(ctx, a)
+	if err := idx.Commit(ctx, a, recA); err != nil {
+		t.Fatal(err)
+	}
+	// b repite el contenido de a: queda registrado como duplicado.
+	recB, _ := idx.Lookup(ctx, b)
+	if recB.DuplicateOf != a.ID {
+		t.Fatalf("b debe ser duplicado de a: %+v", recB)
+	}
+	if err := idx.Commit(ctx, b, recB); err != nil {
+		t.Fatal(err)
+	}
+
+	ids, err := idx.Find(ctx, "https://f.org/x")
+	if err != nil || len(ids) != 1 || ids[0] != a.ID {
+		t.Fatalf("Find = %v, %v", ids, err)
+	}
+
+	if err := idx.Remove(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := idx.Remove(ctx, a.ID); err != nil {
+		t.Errorf("Remove debe ser idempotente: %v", err)
+	}
+	if ids, _ := idx.Find(ctx, "https://f.org/x"); len(ids) != 0 {
+		t.Errorf("tras Remove, Find = %v", ids)
+	}
+
+	// b ya no apunta a un documento que no existe.
+	var dup string
+	if err := pool.QueryRow(ctx, `SELECT duplicate_of FROM documents WHERE id = $1`, b.ID).Scan(&dup); err != nil {
+		t.Fatal(err)
+	}
+	if dup != "" {
+		t.Errorf("duplicate_of de b = %q, quiero vacío", dup)
+	}
+}

@@ -36,7 +36,9 @@ type Document struct {
 	ContentHash  string    `json:"content_hash"` // SHA-256 del contenido normalizado
 	Source       string    `json:"source"`       // "html" o "markdown": de qué formato se extrajo
 	FetchedAt    time.Time `json:"fetched_at"`
-	Chunks       []Chunk   `json:"chunks,omitempty"`
+	Version      int       `json:"version"`                // versión confirmada en el índice; la pone el rastreador
+	DuplicateOf  string    `json:"duplicate_of,omitempty"` // ID del original si este contenido ya existe en otra URL
+	Chunks       []Chunk   `json:"chunks"`
 }
 
 // Chunk es un fragmento del contenido de un documento.
@@ -193,10 +195,15 @@ type Record struct {
 type Index interface {
 	Lookup(ctx context.Context, doc Document) (Record, error)
 	Commit(ctx context.Context, doc Document, rec Record) error
+	// Find devuelve los IDs de los documentos guardados con esa URL de descarga.
+	Find(ctx context.Context, url string) ([]string, error)
+	// Remove borra un documento del índice. Es idempotente.
+	Remove(ctx context.Context, id string) error
 }
 
 // Sink recibe los documentos nuevos o cambiados que deben guardarse en el almacenamiento.
-// Put debe ser idempotente: un reintento del mismo documento no crea duplicados.
+// Put y Delete deben ser idempotentes: repetirlos no duplica ni falla.
 type Sink interface {
 	Put(ctx context.Context, doc Document) error
+	Delete(ctx context.Context, id string) error
 }

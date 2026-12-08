@@ -281,6 +281,16 @@ func (c *Crawler) process(ctx context.Context, rec Record) (Outcome, error) {
 		return Outcome{State: StateDone, NextRunAt: revisit, HTTPStatus: 304, FetchedAt: now,
 			ETag: rec.ETag, LastModified: rec.LastModified}, nil
 	case resp.StatusCode == 404 || resp.StatusCode == 410:
+		// La página ya no existe: se borra lo que se guardó de ella.
+		if c.index != nil {
+			reason, err := c.forgetDocument(ctx, u.String())
+			if err != nil {
+				return Outcome{}, err
+			}
+			if reason != "" {
+				return fail(0, reason)
+			}
+		}
 		return skip(fmt.Sprintf("HTTP %d", resp.StatusCode))
 	case resp.StatusCode == 429 || resp.StatusCode >= 500:
 		return fail(resp.StatusCode, fmt.Sprintf("HTTP %d", resp.StatusCode))
@@ -331,6 +341,8 @@ func (c *Crawler) saveDocument(ctx context.Context, doc document.Document, pageU
 	if err != nil {
 		return "", err
 	}
+	doc.Version = rec.Version
+	doc.DuplicateOf = rec.DuplicateOf
 	// Un duplicado nuevo no se envía: el almacenamiento solo guarda el original. Pero si la URL ya
 	// tenía una versión enviada (versión > 1) hay que actualizarla, o quedaría el contenido viejo.
 	if rec.Changed && (rec.DuplicateOf == "" || rec.Version > 1) && c.sink != nil {
@@ -340,6 +352,28 @@ func (c *Crawler) saveDocument(ctx context.Context, doc document.Document, pageU
 	}
 	if err := c.index.Commit(ctx, doc, rec); err != nil {
 		return "", err
+	}
+	return "", nil
+}
+
+// forgetDocument borra de almacenamiento y del índice los documentos de una URL que ya no existe.
+// El orden importa: primero se borra en el almacenamiento y después en el índice. Si algo falla a
+// mitad, el índice sigue apuntando al documento y el reintento vuelve a intentar el borrado.
+// Devuelve un motivo de fallo recuperable (almacenamiento caído) o un error de infraestructura.
+func (c *Crawler) forgetDocument(ctx context.Context, pageURL string) (string, error) {
+	ids, err := c.index.Find(ctx, pageURL)
+	if err != nil {
+		return "", err
+	}
+	for _, id := range ids {
+		if c.sink != nil {
+			if err := c.sink.Delete(ctx, id); err != nil {
+				return "almacenamiento: " + err.Error(), nil
+			}
+		}
+		if err := c.index.Remove(ctx, id); err != nil {
+			return "", err
+		}
 	}
 	return "", nil
 }

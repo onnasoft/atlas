@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,16 +245,29 @@ func todas(conteo map[string]int, paths []string) bool {
 	return true
 }
 
-// sumidero guarda los documentos que el rastreador entrega al almacenamiento.
+// sumidero guarda los documentos que el rastreador entrega al almacenamiento, por ID.
 type sumidero struct {
-	mu   sync.Mutex
-	docs []document.Document
+	mu       sync.Mutex
+	docs     map[string]document.Document
+	borrados []string
+}
+
+func newSumidero() *sumidero {
+	return &sumidero{docs: map[string]document.Document{}}
 }
 
 func (s *sumidero) Put(_ context.Context, d document.Document) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.docs = append(s.docs, d)
+	s.docs[d.ID] = d
+	return nil
+}
+
+func (s *sumidero) Delete(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.docs, id)
+	s.borrados = append(s.borrados, id)
 	return nil
 }
 
@@ -265,6 +279,87 @@ func (s *sumidero) urls() map[string]bool {
 		out[d.CanonicalURL] = true
 	}
 	return out
+}
+
+func (s *sumidero) cuantos() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.docs)
+}
+
+func (s *sumidero) fueBorrado(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.borrados {
+		if b == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRastreoBorraDocumentoCuandoLaPaginaDesaparece(t *testing.T) {
+	var desaparecida atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/robots.txt":
+		case r.URL.Path == "/efimera" && desaparecida.Load():
+			http.NotFound(w, r)
+		case r.URL.Path == "/efimera":
+			page(w, `<main><h1>Página temporal</h1><p>Existe por ahora.</p></main>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	nc := natstest.Conn(t)
+	pool := storetest.Pool(t)
+	state := store.NewCrawlState(pool)
+	index := store.NewDocuments(pool)
+	sink := newSumidero()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	cfg := configPrueba()
+	cfg.RevisitInterval = 50 * time.Millisecond // revisitar pronto para ver el 404
+	c, err := crawler.New(ctx, nc, state, cfg, crawler.WithDocuments(index, sink))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddSeed(ctx, srv.URL+"/efimera"); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = c.Run(ctx) }()
+
+	id := document.IDFor(srv.URL + "/efimera")
+	esperar(t, "documento guardado", func() bool { return sink.cuantos() == 1 })
+
+	desaparecida.Store(true)
+	esperar(t, "documento borrado del almacenamiento", func() bool { return sink.fueBorrado(id) })
+
+	ids, err := index.Find(context.Background(), srv.URL+"/efimera")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Errorf("el índice todavía tiene el documento: %v", ids)
+	}
+	if rec, err := state.Get(context.Background(), srv.URL+"/efimera"); err != nil || rec.State != crawler.StateSkipped {
+		t.Errorf("la URL debe quedar skipped tras el 404: %+v, %v", rec, err)
+	}
+}
+
+// esperar comprueba cond hasta que se cumpla o pasen 20 segundos.
+func esperar(t *testing.T, qué string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("tiempo agotado esperando: %s", qué)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
@@ -291,7 +386,7 @@ func TestRastreoProcesaContenidoYDetectaDuplicados(t *testing.T) {
 	pool := storetest.Pool(t)
 	state := store.NewCrawlState(pool)
 	index := store.NewDocuments(pool)
-	sink := &sumidero{}
+	sink := newSumidero()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 

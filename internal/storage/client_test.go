@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/onnasoft/atlas/internal/document"
 )
 
 // servidor imita el contrato de atlas-storage y exige el token Bearer.
@@ -105,5 +107,56 @@ func TestClienteSinServicio(t *testing.T) {
 	srv.Close()
 	if err := New(url, "x").Health(context.Background()); err == nil {
 		t.Error("un servicio caído debe dar error")
+	}
+}
+
+func TestClientePutEnviaVersionYFragmentos(t *testing.T) {
+	var recibido DocumentInput
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /v1/documents", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&recibido); err != nil {
+			t.Errorf("cuerpo inválido: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"id":"x","url":"u","title":"t","updated_at":"2026-01-01T00:00:00Z"}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	doc := document.Document{
+		CanonicalURL: "https://a.org/x", Title: "T", Content: "uno dos", Source: "html",
+		ContentHash: "h", Version: 3, Chunks: []document.Chunk{{ID: "c0", Ordinal: 0, Text: "uno dos", Hash: "hc"}},
+	}
+	if err := New(srv.URL, "t").Put(context.Background(), doc); err != nil {
+		t.Fatal(err)
+	}
+	if recibido.Version != 3 || recibido.ContentHash != "h" || len(recibido.Chunks) != 1 || recibido.Chunks[0].ID != "c0" {
+		t.Errorf("el servicio recibió %+v", recibido)
+	}
+
+	// Sin fragmentos debe enviar una lista vacía, para que el servicio borre los anteriores.
+	if err := New(srv.URL, "t").Put(context.Background(), document.Document{CanonicalURL: "https://a.org/x"}); err != nil {
+		t.Fatal(err)
+	}
+	var crudo map[string]any
+	data, _ := json.Marshal(recibido)
+	_ = json.Unmarshal(data, &crudo)
+	if _, ok := crudo["chunks"]; !ok {
+		t.Errorf("chunks debe estar presente aunque esté vacío: %s", data)
+	}
+}
+
+func TestClienteDeleteSinDocumentoNoEsError(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /v1/documents/{id}", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"documento no encontrado"}`, http.StatusNotFound)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	if err := New(srv.URL, "t").Delete(context.Background(), "x"); err != nil {
+		t.Errorf("borrar un documento inexistente debe ser idempotente, no error: %v", err)
+	}
+	if err := New(srv.URL, "t").DeleteDocument(context.Background(), "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteDocument debe seguir devolviendo ErrNotFound: %v", err)
 	}
 }

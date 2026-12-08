@@ -122,15 +122,15 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Define document and chunk schemas independently of the storage backend.
 
 ### Phase 4 — Storage foundation
-- [ ] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
+- [x] Define the Go `StorageProvider` interface for document indexing, retrieval, deletion, and search.
 - [ ] Define an `EmbeddingProvider` interface independent of storage.
-- [ ] Implement the Cloudflare storage adapter as a Worker with authenticated internal endpoints.
-- [ ] Configure D1 for documents, chunks, metadata, and index state.
-- [ ] Add D1 schema migrations and indexes.
-- [ ] Enable and configure SQLite FTS5 in D1 for lexical search.
-- [ ] Implement idempotent document and chunk upserts.
-- [ ] Add deletion and document-version update behavior.
-- [ ] Add integration tests for the Worker adapter and D1 operations.
+- [x] Implement the Cloudflare storage adapter as a Worker with authenticated internal endpoints.
+- [x] Configure D1 for documents, chunks, metadata, and index state.
+- [x] Add D1 schema migrations and indexes.
+- [x] Enable and configure SQLite FTS5 in D1 for lexical search.
+- [x] Implement idempotent document and chunk upserts.
+- [x] Add deletion and document-version update behavior.
+- [x] Add integration tests for the Worker adapter and D1 operations.
 
 ### Phase 5 — Search and retrieval
 - [ ] Implement lexical search with D1 FTS5.
@@ -371,6 +371,14 @@ storage:
 | `storage.token` | Bearer token; must match the `STORAGE_TOKEN` secret of the Worker. Required when the URL is set. |
 
 At startup Atlas checks that the service responds and logs a warning if it does not. The Go client lives in `internal/storage`.
+
+The crawler depends only on the `document.Sink` and `document.Index` interfaces, not on Cloudflare. `storage.Provider` describes what any storage backend must offer: put, get, delete and search.
+
+What gets stored and when:
+
+- **Index state** (version, content hash, duplicates) lives in Atlas's PostgreSQL `documents` table. The service receives those values with each document and keeps them, but does not decide them.
+- **New or changed documents** are sent to the service with their chunks. Duplicates are sent only when the URL already had a stored version, so the service never keeps stale content.
+- **Pages that disappear**: when a URL that had a stored document returns 404 or 410, Atlas deletes the document from the service first and then from its own index. If the service is down, the URL is retried with backoff and the index keeps pointing at the document until the deletion succeeds.
 
 ## Project Status
 

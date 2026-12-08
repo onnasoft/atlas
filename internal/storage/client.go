@@ -30,11 +30,34 @@ type Document struct {
 }
 
 // DocumentInput es lo que se envía para crear o actualizar un documento. La identidad es la URL.
+// Chunks, si no es nil, reemplaza los fragmentos guardados; nil los deja como están.
 type DocumentInput struct {
-	URL      string         `json:"url"`
-	Title    string         `json:"title,omitempty"`
-	Content  string         `json:"content"`
-	Metadata map[string]any `json:"metadata,omitempty"`
+	URL         string         `json:"url"`
+	Title       string         `json:"title,omitempty"`
+	Content     string         `json:"content"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+	Version     int            `json:"version,omitempty"`
+	ContentHash string         `json:"content_hash,omitempty"`
+	DuplicateOf string         `json:"duplicate_of,omitempty"`
+	Chunks      []ChunkInput   `json:"chunks"`
+}
+
+// ChunkInput es un fragmento de un documento. El ID lo calcula Atlas y es estable.
+type ChunkInput struct {
+	ID      string `json:"id"`
+	Ordinal int    `json:"ordinal"`
+	Heading string `json:"heading,omitempty"`
+	Text    string `json:"text"`
+	Hash    string `json:"hash"`
+}
+
+// Provider es el contrato que cumple cualquier almacenamiento de Atlas: indexar, recuperar, borrar y buscar.
+// Atlas no depende de Cloudflare fuera de este paquete; otra implementación cumple la misma interfaz.
+type Provider interface {
+	PutDocument(ctx context.Context, in DocumentInput) (PutResult, error)
+	GetDocument(ctx context.Context, id string) (Document, error)
+	DeleteDocument(ctx context.Context, id string) error
+	Search(ctx context.Context, query string, limit int) ([]SearchResult, error)
 }
 
 // PutResult es la respuesta a PutDocument.
@@ -179,12 +202,11 @@ func apiError(resp *http.Response) error {
 	return &APIError{Status: resp.StatusCode, Message: msg}
 }
 
-// Put guarda un documento extraído en atlas-storage. Implementa document.Sink. La identidad del
-// documento en el servicio es su URL canónica, igual que document.ID en Atlas.
+// Put guarda un documento extraído en atlas-storage, con sus fragmentos. Implementa document.Sink.
+// La identidad del documento en el servicio es su URL canónica, igual que document.ID en Atlas.
 func (c *Client) Put(ctx context.Context, doc document.Document) error {
 	meta := map[string]any{
-		"content_hash": doc.ContentHash,
-		"source":       doc.Source,
+		"source": doc.Source,
 	}
 	if doc.Description != "" {
 		meta["description"] = doc.Description
@@ -192,13 +214,34 @@ func (c *Client) Put(ctx context.Context, doc document.Document) error {
 	if doc.Language != "" {
 		meta["language"] = doc.Language
 	}
+	chunks := make([]ChunkInput, 0, len(doc.Chunks))
+	for _, ch := range doc.Chunks {
+		chunks = append(chunks, ChunkInput{ID: ch.ID, Ordinal: ch.Ordinal, Heading: ch.Heading, Text: ch.Text, Hash: ch.Hash})
+	}
 	_, err := c.PutDocument(ctx, DocumentInput{
-		URL:      doc.CanonicalURL,
-		Title:    doc.Title,
-		Content:  doc.Content,
-		Metadata: meta,
+		URL:         doc.CanonicalURL,
+		Title:       doc.Title,
+		Content:     doc.Content,
+		Metadata:    meta,
+		Version:     doc.Version,
+		ContentHash: doc.ContentHash,
+		DuplicateOf: doc.DuplicateOf,
+		Chunks:      chunks, // siempre presente: una lista vacía borra los fragmentos anteriores
 	})
 	return err
 }
 
-var _ document.Sink = (*Client)(nil)
+// Delete borra el documento con ese id. Implementa document.Sink. Un documento que ya no existe
+// no es un error: el resultado final es el mismo.
+func (c *Client) Delete(ctx context.Context, id string) error {
+	err := c.DeleteDocument(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+var (
+	_ document.Sink = (*Client)(nil)
+	_ Provider      = (*Client)(nil)
+)
