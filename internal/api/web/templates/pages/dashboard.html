@@ -1,5 +1,5 @@
 {{define "body"}}
-<div x-data="{ collapsed: false, mobileOpen: false }" class="flex h-full min-h-screen bg-slate-100 text-slate-900">
+<div x-data="{ collapsed: false, mobileOpen: false }" class="flex min-h-screen bg-slate-100 text-slate-900">
   {{template "sidebar" .}}
 
   <div x-show="mobileOpen" x-cloak @click="mobileOpen = false"
