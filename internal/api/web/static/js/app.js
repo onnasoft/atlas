@@ -20,6 +20,16 @@
     }
   });
 
+  // A judged result moves to the end of the results list, so the first result still to grade is at the top
+  // without scrolling. The server already sorts the list this way when the page loads.
+  document.body.addEventListener("htmx:afterSettle", function () {
+    var list = document.getElementById("results-list");
+    if (!list) return;
+    Array.prototype.slice.call(list.children).forEach(function (item) {
+      if (item.querySelector('[data-judged="1"]')) list.appendChild(item);
+    });
+  });
+
   // If there is no connection to the server, login shows a message instead of staying silent.
   document.body.addEventListener("htmx:sendError", function (evt) {
     var target = evt.detail && evt.detail.target;

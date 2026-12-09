@@ -265,3 +265,24 @@ func TestSuggestGradesIsDisabledWhileHumanGradesExist(t *testing.T) {
 		t.Error("the confirmation must be the page's own dialog, not the browser's")
 	}
 }
+
+func TestGradedResultsMoveDownAndEvaluateNeedsEveryGrade(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{{Candidate: assistant.Candidate{Query: "cache"}, Status: "approved"}}}
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 1}}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Candidates: cands, Grades: &fakeGrades{}})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	if strings.Index(body, `id="row-c2"`) > strings.Index(body, `id="row-c1"`) {
+		t.Error("the result still to grade (c2) must come before the graded one (c1)")
+	}
+	if strings.Contains(body, "Mark as evaluated") || !strings.Contains(body, "Grade every result") {
+		t.Error("with a result still to grade, the page must not offer to mark the query as evaluated")
+	}
+
+	judgments.grades["cache"]["c2"] = 2
+	body = send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	if !strings.Contains(body, "Mark as evaluated") {
+		t.Error("once every result is graded, the page must offer to mark the query as evaluated")
+	}
+}

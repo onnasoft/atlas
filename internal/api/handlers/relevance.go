@@ -79,7 +79,9 @@ type relevancePage struct {
 	NextQuery   string
 	// HumanGrades counts the results a person has graded for this query. Suggest grades is disabled while
 	// it is not zero: Reset grades must come first.
-	HumanGrades   int
+	HumanGrades int
+	// AllGraded is true when every result of the query has a grade from a person.
+	AllGraded     bool
 	CandidatesJob jobView
 	GradesJob     jobView
 	// QueryExpert is set when the query itself is sensitive: no grades are suggested for it.
@@ -171,6 +173,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 					data.HumanGrades++
 				}
 			}
+			data.AllGraded = len(rows) > 0 && data.HumanGrades == len(rows)
 		}
 	}
 	renderHTML(c, http.StatusOK, "relevance", data)
@@ -358,6 +361,8 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 		row.Buttons = buttonsWith(grade, row.SuggestedGrade)
 		rows = append(rows, row)
 	}
+	// Results still to grade come first; graded ones go last. The sort keeps the order of the search otherwise.
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Grade < 0 && rows[j].Grade >= 0 })
 	return rows, nil
 }
 
