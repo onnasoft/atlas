@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -74,8 +75,10 @@ type documentRows struct {
 
 type documentDetail struct {
 	pageData
-	Summary   document.Summary
-	Content   string
+	Summary document.Summary
+	Content string
+	// Rendered is Content as HTML, from its markdown.
+	Rendered  template.HTML
 	Truncated bool
 	Metadata  string
 	CreatedAt time.Time
@@ -206,6 +209,7 @@ func (h *DocumentsHandler) Detail(c *gin.Context) {
 			data.Truncated = true
 		}
 		data.Content = content
+		data.Rendered = markdownHTML(content)
 		data.Metadata = formatMetadata(stored.Metadata)
 	}
 	renderHTML(c, http.StatusOK, "document", data)

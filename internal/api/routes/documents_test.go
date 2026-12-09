@@ -113,7 +113,7 @@ func TestDocumentsListaYBusca(t *testing.T) {
 
 func TestDocumentsDetalleMuestraContenidoEscapado(t *testing.T) {
 	idx := &fakeIndex{items: muestra()}
-	reader := &fakeReader{doc: storage.Document{ID: docID, Content: "<script>alert(1)</script> texto", Metadata: map[string]any{"source": "html"}}}
+	reader := &fakeReader{doc: storage.Document{ID: docID, Content: "Texto normal\n\n<script>alert(1)</script>", Metadata: map[string]any{"source": "html"}}}
 	r := appWithCrawler(t, routes.Deps{DocIndex: idx, DocReader: reader})
 	cookie, _ := adminSession(t, r)
 
@@ -122,8 +122,28 @@ func TestDocumentsDetalleMuestraContenidoEscapado(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "Go guide") || !strings.Contains(body, "source: html") {
 		t.Fatalf("detalle: status %d: %s", rec.Code, body)
 	}
-	if strings.Contains(body, "<script>alert(1)</script>") || !strings.Contains(body, "&lt;script&gt;") {
-		t.Error("the content must be shown escaped")
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Error("raw HTML in the content must not reach the page")
+	}
+	if !strings.Contains(body, "Texto normal") {
+		t.Error("the text of the content must still be shown")
+	}
+}
+
+func TestDocumentsDetalleRenderizaMarkdown(t *testing.T) {
+	idx := &fakeIndex{items: muestra()}
+	reader := &fakeReader{doc: storage.Document{ID: docID, Content: "## Titulo\n\n**negrita** y [enlace](https://a.org)", Metadata: map[string]any{"source": "markdown"}}}
+	r := appWithCrawler(t, routes.Deps{DocIndex: idx, DocReader: reader})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/documents/"+docID, nil, nil, cookie).Body.String()
+	for _, want := range []string{"<h2>Titulo</h2>", "<strong>negrita</strong>", `href="https://a.org"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the markdown must be rendered: missing %q", want)
+		}
+	}
+	if strings.Contains(body, "## Titulo") {
+		t.Error("the raw markdown must not be shown")
 	}
 }
 
