@@ -41,7 +41,7 @@
           {{else if .CanSuggestGrades}}
           <div class="mt-2 flex flex-wrap items-center gap-2">
             {{if .HumanGrades}}
-            <button type="button" disabled aria-disabled="true" class="inline-flex w-44 items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white opacity-60 cursor-not-allowed">Suggest grades</button>
+            <button type="button" disabled aria-disabled="true" class="inline-flex w-52 whitespace-nowrap items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white opacity-60 cursor-not-allowed">Suggest grades</button>
             <span class="order-last basis-full text-xs text-slate-500">This query has {{.HumanGrades}} human grade(s). Reset grades first.</span>
             {{else}}
             {{template "relevance_job" .GradesJob}}

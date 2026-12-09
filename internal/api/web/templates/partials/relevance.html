@@ -165,7 +165,7 @@
   <form hx-post="{{.Action}}" hx-target="#job-{{.Name}}" hx-swap="outerHTML" class="contents">
     {{if .Query}}<input type="hidden" name="query" value="{{.Query}}">{{end}}
     <button type="submit"{{if .Running}} disabled aria-disabled="true"{{end}}
-            class="inline-flex w-44 items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60">
+            class="inline-flex w-52 whitespace-nowrap items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60">
       {{if .Running}}<span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true"></span>Working…{{else}}{{.Label}}{{end}}
     </button>
   </form>
