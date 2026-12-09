@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -34,6 +35,9 @@ const (
 
 // RelevanceHandler serves the relevance judging page and its report.
 type RelevanceHandler struct {
+	// reportBusy is set while a report is being calculated, so every page shows it and nobody starts another.
+	reportBusy atomic.Bool
+
 	Searcher   relevance.Searcher // nil if the storage is not configured
 	Store      relevance.Store    // nil if there is no database
 	Candidates CandidateReviewer  // nil if there is no database
@@ -79,8 +83,9 @@ var validCandidateStatus = map[string]bool{"candidate": true, "approved": true, 
 // relevancePage is the data for the full page.
 type relevancePage struct {
 	pageData
-	Query    string
-	Language string // limits the search to one language; "" is every language
+	Query      string
+	ReportBusy bool
+	Language   string // limits the search to one language; "" is every language
 	// ListLanguage limits the suggested queries shown to one language; "" is every language.
 	ListLanguage string
 	Languages    []string // the languages to choose from
@@ -145,7 +150,9 @@ type gradeButton struct {
 
 // reportPage is the data of the report.
 type reportPage struct {
-	Notice  string
+	Notice string
+	// Busy means a report is being calculated: the page waits for it instead of showing one.
+	Busy    bool
 	Summary relevance.Comparison
 	Queries []relevance.QueryResult
 	// ComputedAt is when the report was calculated; Saved is true when it comes from the saved copy.
@@ -191,6 +198,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 		data.Notice = msgRelevanceNoDB
 	default:
 		data.Enabled = true
+		data.ReportBusy = h.reportBusy.Load()
 		data.CanSuggest = h.SuggestQueries != nil && h.Jobs != nil
 		data.CanSuggestGrades = h.Grades != nil && h.Jobs != nil && !h.Policy.ExpertOnly()
 		data.QueryExpert, data.QueryExpertTerm = h.Policy.IsSensitive(data.Query)
@@ -356,7 +364,18 @@ func (h *RelevanceHandler) Report(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
+	if h.reportBusy.Load() && c.Query("recalculate") != "1" {
+		renderPartialHTML(c, "relevance", "relevance_report", reportPage{Busy: true})
+		return
+	}
 	recalculate := c.Query("recalculate") == "1"
+	if recalculate {
+		if !h.reportBusy.CompareAndSwap(false, true) {
+			renderPartialHTML(c, "relevance", "relevance_report", reportPage{Busy: true})
+			return
+		}
+		defer h.reportBusy.Store(false)
+	}
 	if h.Reports != nil && !recalculate {
 		payload, at, found, err := h.Reports.Load(ctx)
 		if err != nil {

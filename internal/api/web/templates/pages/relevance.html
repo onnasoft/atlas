@@ -121,7 +121,7 @@
             <div class="flex items-center gap-3">
               <span id="report-busy" class="htmx-indicator text-xs text-slate-500">Recalculating the report, this takes several seconds…</span>
               <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
-                      hx-disabled-elt="this" hx-indicator="#report-busy"
+                      hx-disabled-elt="this" hx-indicator="#report-busy"{{if .ReportBusy}} disabled aria-disabled="true"{{end}}
                       class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60">Recalculate</button>
             </div>
             {{end}}

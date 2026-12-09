@@ -65,7 +65,11 @@
 
 {{define "relevance_report"}}
 <div class="rounded-xl border border-slate-200 bg-white p-5">
-  {{if .Notice}}
+  {{if .Busy}}
+  <div hx-get="/admin/relevance/report" hx-trigger="every 2s" hx-target="#informe" hx-swap="innerHTML">
+    <p class="text-sm text-slate-600">Recalculating the report… this takes several seconds. It will appear here when it is ready.</p>
+  </div>
+  {{else if .Notice}}
   <p class="text-sm text-amber-800">{{.Notice}}</p>
   {{else if .Queries}}
   <p class="mb-4 text-xs text-slate-500">Averages over the evaluable queries ({{.Summary.Lexical.Queries}} of {{len .Queries}}). Unjudged results count as not relevant.{{if not .ComputedAt.IsZero}} Calculated {{.ComputedAt.Format "2006-01-02 15:04"}}{{if .Saved}} (saved; press Recalculate to update){{end}}.{{end}}</p>

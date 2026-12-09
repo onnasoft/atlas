@@ -440,3 +440,53 @@ func TestRelevanceSearchFiltersByLanguage(t *testing.T) {
 		t.Error("the page must offer the all-languages choice")
 	}
 }
+
+// blockingSearcher holds the search until released, so a report stays in progress.
+type blockingSearcher struct {
+	fakeGradeSearcher
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b blockingSearcher) LexicalSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-b.release
+	return b.fakeGradeSearcher.LexicalSearch(ctx, q)
+}
+
+// A report in progress is shown as in progress after a reload, Recalculate stays disabled, and a second
+// Recalculate does not start another calculation.
+func TestReportInProgressSurvivesAReload(t *testing.T) {
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 2}}}
+	s := blockingSearcher{started: make(chan struct{}, 1), release: make(chan struct{})}
+	r := appWithCrawler(t, routes.Deps{Search: s, Judgments: judgments, Reports: &fakeReports{}})
+	cookie, _ := adminSession(t, r)
+
+	done := make(chan struct{})
+	go func() {
+		send(r, http.MethodGet, "/admin/relevance/report?recalculate=1", nil, nil, cookie)
+		close(done)
+	}()
+	<-s.started
+
+	if body := send(r, http.MethodGet, "/admin/relevance/report", nil, nil, cookie).Body.String(); !strings.Contains(body, "Recalculating the report") {
+		t.Errorf("while calculating, the report must say so: %s", body)
+	}
+	page := send(r, http.MethodGet, "/admin/relevance", nil, nil, cookie).Body.String()
+	if !strings.Contains(page, `disabled aria-disabled="true"`) {
+		t.Error("after a reload, Recalculate must stay disabled while the report is calculated")
+	}
+	second := send(r, http.MethodGet, "/admin/relevance/report?recalculate=1", nil, nil, cookie).Body.String()
+	if !strings.Contains(second, "Recalculating the report") {
+		t.Error("a second Recalculate must not start another calculation")
+	}
+
+	close(s.release)
+	<-done
+	if body := send(r, http.MethodGet, "/admin/relevance/report", nil, nil, cookie).Body.String(); strings.Contains(body, "Recalculating the report") {
+		t.Error("once finished, the report must be shown")
+	}
+}
