@@ -46,6 +46,14 @@ func (f *fakeGrades) Suggestions(context.Context, string) (map[string]assistant.
 	return f.saved, nil
 }
 
+func (f *fakeGrades) Reject(_ context.Context, _, chunkID string) error {
+	if s, ok := f.saved[chunkID]; ok {
+		s.Rejected = true
+		f.saved[chunkID] = s
+	}
+	return nil
+}
+
 func TestRelevancePageShowsSuggestionsAndExpertOnlyResults(t *testing.T) {
 	grades := &fakeGrades{saved: map[string]assistant.Suggestion{
 		"c1": {ChunkID: "c1", Grade: 2, Reason: "explains caching"},
@@ -115,6 +123,77 @@ func (failingGrades) SuggestGrades(context.Context, string) (assistant.GradeSumm
 
 func (failingGrades) Suggestions(context.Context, string) (map[string]assistant.Suggestion, error) {
 	return nil, nil
+}
+
+func (failingGrades) Reject(context.Context, string, string) error {
+	return errors.New("provider down")
+}
+
+func suggestionForm(query, chunk string) url.Values {
+	return url.Values{"query": {query}, "chunk_id": {chunk}, "document_id": {"d1"}, "url": {"https://a.org/cache"}}
+}
+
+func TestAcceptSuggestionRecordsTheStoredGradeAsJudgment(t *testing.T) {
+	grades := &fakeGrades{saved: map[string]assistant.Suggestion{"c1": {ChunkID: "c1", Grade: 2, Reason: "explains caching"}}}
+	judgments := &fakeJudgments{}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Grades: grades})
+	cookie, csrf := adminSession(t, r)
+
+	// The form tries to send grade 0; the stored suggestion (2) must win.
+	form := suggestionForm("cache", "c1")
+	form.Set("grade", "0")
+	rec := send(r, http.MethodPost, "/admin/relevance/suggestion/accept", form, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := judgments.grades["cache"]["c1"]; got != 2 {
+		t.Errorf("saved grade = %v, want the suggested 2", got)
+	}
+	if strings.Contains(rec.Body.String(), "AI suggests") {
+		t.Error("after accepting, the suggestion must no longer be shown")
+	}
+}
+
+func TestAcceptWithoutSuggestionIsRefused(t *testing.T) {
+	judgments := &fakeJudgments{}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Grades: &fakeGrades{}})
+	cookie, csrf := adminSession(t, r)
+	rec := send(r, http.MethodPost, "/admin/relevance/suggestion/accept", suggestionForm("cache", "c1"), map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusConflict || len(judgments.grades) != 0 {
+		t.Errorf("status %d, judgments %v; want 409 and no judgment", rec.Code, judgments.grades)
+	}
+}
+
+func TestRejectSuggestionHidesItAndKeepsTheResultUnjudged(t *testing.T) {
+	grades := &fakeGrades{saved: map[string]assistant.Suggestion{"c1": {ChunkID: "c1", Grade: 2, Reason: "explains caching"}}}
+	judgments := &fakeJudgments{}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Grades: grades})
+	cookie, csrf := adminSession(t, r)
+
+	rec := send(r, http.MethodPost, "/admin/relevance/suggestion/reject", suggestionForm("cache", "c1"), map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "AI suggests") {
+		t.Errorf("status %d: the suggestion must be gone: %s", rec.Code, rec.Body.String())
+	}
+	if !grades.saved["c1"].Rejected {
+		t.Error("the suggestion must be marked rejected")
+	}
+	if len(judgments.grades) != 0 {
+		t.Error("rejecting must not write a judgment")
+	}
+
+	page := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie)
+	if strings.Contains(page.Body.String(), "AI suggests") {
+		t.Error("a rejected suggestion must not appear on the page again")
+	}
+}
+
+func TestRejectWithoutAssistantIsUnavailable(t *testing.T) {
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}})
+	cookie, csrf := adminSession(t, r)
+	rec := send(r, http.MethodPost, "/admin/relevance/suggestion/reject", suggestionForm("cache", "c1"), map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status %d, want 503", rec.Code)
+	}
 }
 
 // waitJob polls a job's status until it stops running, the way the page does, and returns the last reply.

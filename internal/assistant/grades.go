@@ -16,9 +16,10 @@ import (
 // Suggestion is a grade the assistant proposes for one result. It is not a judgment: the report counts
 // only judgments written by people, so a suggestion has no effect until a person grades the result.
 type Suggestion struct {
-	ChunkID string
-	Grade   int // 0, 1 or 2
-	Reason  string
+	ChunkID  string
+	Grade    int // 0, 1 or 2
+	Reason   string
+	Rejected bool // a person rejected it: it is hidden and not proposed again
 }
 
 // Item is a result sent to the model for a grade.
@@ -42,6 +43,7 @@ type GradeSummary struct {
 type SuggestionStore interface {
 	SaveSuggestions(ctx context.Context, query, model string, sugg []Suggestion) error
 	Suggestions(ctx context.Context, query string) (map[string]Suggestion, error)
+	Reject(ctx context.Context, query, chunkID string) error
 }
 
 // JudgedLookup returns the grades people have already written for a query.
@@ -92,12 +94,19 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 	if err != nil {
 		return GradeSummary{}, err
 	}
+	known, err := g.Store.Suggestions(ctx, query)
+	if err != nil {
+		return GradeSummary{}, err
+	}
 
 	var sum GradeSummary
 	var send []Item
 	for _, it := range items {
 		if _, done := judged[it.ChunkID]; done {
 			sum.Judged++
+			continue
+		}
+		if k, ok := known[it.ChunkID]; ok && k.Rejected {
 			continue
 		}
 		if sensitive, _ := g.Policy.IsSensitive(it.Title + " " + it.Snippet); sensitive {
@@ -119,6 +128,11 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 	}
 	sum.Suggested = len(verdicts)
 	return sum, nil
+}
+
+// Reject hides the assistant's suggestion for a result and stops it from being proposed again.
+func (g *GradeService) Reject(ctx context.Context, query, chunkID string) error {
+	return g.Store.Reject(ctx, query, chunkID)
 }
 
 // pool returns the results of the lexical and hybrid searches, without repeating a chunk.

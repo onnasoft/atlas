@@ -43,10 +43,17 @@ func (s *Suggestions) SaveSuggestions(ctx context.Context, query, model string, 
 	return tx.Commit(ctx)
 }
 
-// Suggestions returns the suggestions for a query, by chunk id.
+// Reject marks the suggestion for a result as rejected. A later SaveSuggestions keeps the mark.
+func (s *Suggestions) Reject(ctx context.Context, query, chunkID string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE ai_suggestions SET rejected = TRUE WHERE query = $1 AND chunk_id = $2`, query, chunkID)
+	return err
+}
+
+// Suggestions returns the suggestions for a query, by chunk id, including rejected ones.
 func (s *Suggestions) Suggestions(ctx context.Context, query string) (map[string]assistant.Suggestion, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT chunk_id, grade, reason FROM ai_suggestions WHERE query = $1`, query)
+		`SELECT chunk_id, grade, reason, rejected FROM ai_suggestions WHERE query = $1`, query)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +61,7 @@ func (s *Suggestions) Suggestions(ctx context.Context, query string) (map[string
 	out := map[string]assistant.Suggestion{}
 	for rows.Next() {
 		var g assistant.Suggestion
-		if err := rows.Scan(&g.ChunkID, &g.Grade, &g.Reason); err != nil {
+		if err := rows.Scan(&g.ChunkID, &g.Grade, &g.Reason, &g.Rejected); err != nil {
 			return nil, err
 		}
 		out[g.ChunkID] = g

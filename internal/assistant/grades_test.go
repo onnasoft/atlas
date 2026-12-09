@@ -54,6 +54,14 @@ func (m *memorySuggestions) Suggestions(context.Context, string) (map[string]Sug
 	return m.saved, nil
 }
 
+func (m *memorySuggestions) Reject(_ context.Context, _, chunkID string) error {
+	if s, ok := m.saved[chunkID]; ok {
+		s.Rejected = true
+		m.saved[chunkID] = s
+	}
+	return nil
+}
+
 var hits = []search.Hit{
 	{ChunkID: "c1", URL: "https://a.org/cache", Title: "HTTP caching", Snippet: "Caches store <mark>responses</mark>."},
 	{ChunkID: "c2", URL: "https://a.org/price", Title: "Pricing plans", Snippet: "Monthly price of the plan."},
@@ -117,5 +125,19 @@ func TestParseGradesDropsInvalidEntries(t *testing.T) {
 func TestParseGradesFailsWithoutValidGrades(t *testing.T) {
 	if _, err := parseGrades(`[{"chunk_id": "ghost", "grade": 2}]`, []Item{{ChunkID: "c1"}}); err == nil {
 		t.Error("no valid grades must be an error")
+	}
+}
+
+func TestSuggestGradesDoesNotProposeRejectedResultsAgain(t *testing.T) {
+	model := &recordingModel{answer: `[]`}
+	store := &memorySuggestions{saved: map[string]Suggestion{
+		"c1": {ChunkID: "c1", Grade: 2, Rejected: true},
+	}}
+	svc := &GradeService{Model: model, Search: fakeSearch{hits[:1]}, Judged: fakeJudged{}, Store: store}
+	if _, err := svc.SuggestGrades(context.Background(), "http cache"); err != nil {
+		t.Fatal(err)
+	}
+	if model.calls != 0 {
+		t.Errorf("model calls = %d; a rejected result must not be sent again", model.calls)
 	}
 }

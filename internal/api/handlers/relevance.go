@@ -47,6 +47,7 @@ type RelevanceHandler struct {
 type GradeSuggester interface {
 	SuggestGrades(ctx context.Context, query string) (assistant.GradeSummary, error)
 	Suggestions(ctx context.Context, query string) (map[string]assistant.Suggestion, error)
+	Reject(ctx context.Context, query, chunkID string) error
 }
 
 // CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
@@ -164,15 +165,8 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 		c.String(http.StatusServiceUnavailable, msgRelevanceNoDB)
 		return
 	}
-	j := relevance.Judgment{
-		Query:      strings.TrimSpace(c.PostForm("query")),
-		ChunkID:    strings.TrimSpace(c.PostForm("chunk_id")),
-		DocumentID: strings.TrimSpace(c.PostForm("document_id")),
-		URL:        strings.TrimSpace(c.PostForm("url")),
-	}
-	if j.Query == "" || len(j.Query) > maxQueryLength || j.ChunkID == "" || len(j.ChunkID) > 128 ||
-		len(j.DocumentID) > 128 || len(j.URL) > maxURLPrefix {
-		c.String(http.StatusBadRequest, "Invalid judgment data.")
+	j, ok := formJudgment(c)
+	if !ok {
 		return
 	}
 
@@ -196,9 +190,82 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 		return
 	}
 
-	fila := judgmentRow{Query: j.Query, ChunkID: j.ChunkID, DocumentID: j.DocumentID, URL: j.URL, Grade: actual}
-	fila.Buttons = buttons(actual)
-	renderPartialHTML(c, "relevance", "relevance_judge", fila)
+	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, actual))
+}
+
+// formJudgment reads the query, result and document from a form. If the data is invalid it writes the
+// error reply and returns false.
+func formJudgment(c *gin.Context) (relevance.Judgment, bool) {
+	j := relevance.Judgment{
+		Query:      strings.TrimSpace(c.PostForm("query")),
+		ChunkID:    strings.TrimSpace(c.PostForm("chunk_id")),
+		DocumentID: strings.TrimSpace(c.PostForm("document_id")),
+		URL:        strings.TrimSpace(c.PostForm("url")),
+	}
+	if j.Query == "" || len(j.Query) > maxQueryLength || j.ChunkID == "" || len(j.ChunkID) > 128 ||
+		len(j.DocumentID) > 128 || len(j.URL) > maxURLPrefix {
+		c.String(http.StatusBadRequest, "Invalid judgment data.")
+		return j, false
+	}
+	return j, true
+}
+
+// blockRow is the state of a result's decision block after a change: the grade a person set, or -1.
+// It never shows a suggestion, because a suggestion is only useful while the result is unjudged.
+func blockRow(j relevance.Judgment, grade int) judgmentRow {
+	return judgmentRow{
+		Query: j.Query, ChunkID: j.ChunkID, DocumentID: j.DocumentID, URL: j.URL,
+		Grade: grade, SuggestedGrade: -1, Buttons: buttons(grade),
+	}
+}
+
+// AcceptSuggestion records the assistant's grade for a result as the person's judgment. The grade is read
+// from the stored suggestion, so the form cannot change it.
+func (h *RelevanceHandler) AcceptSuggestion(c *gin.Context) {
+	if h.Store == nil || h.Grades == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	j, ok := formJudgment(c)
+	if !ok {
+		return
+	}
+	suggestions, err := h.Grades.Suggestions(c.Request.Context(), j.Query)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("could not read suggestions")
+		c.String(http.StatusInternalServerError, "Could not read the suggestion.")
+		return
+	}
+	s, found := suggestions[j.ChunkID]
+	if !found || s.Rejected {
+		c.String(http.StatusConflict, "There is no suggestion to accept.")
+		return
+	}
+	j.Grade = s.Grade
+	if err := h.Store.Set(c.Request.Context(), j); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not save relevance judgment")
+		c.String(http.StatusInternalServerError, "Could not save the judgment.")
+		return
+	}
+	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, s.Grade))
+}
+
+// RejectSuggestion hides the assistant's suggestion for a result. The result stays unjudged.
+func (h *RelevanceHandler) RejectSuggestion(c *gin.Context) {
+	if h.Grades == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	j, ok := formJudgment(c)
+	if !ok {
+		return
+	}
+	if err := h.Grades.Reject(c.Request.Context(), j.Query, j.ChunkID); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not reject suggestion")
+		c.String(http.StatusInternalServerError, "Could not reject the suggestion.")
+		return
+	}
+	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, -1))
 }
 
 // Report computes the report over all the judged queries.
@@ -262,7 +329,7 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 			Title: hit.Title, Heading: hit.Heading, Snippet: highlight(hit.Snippet),
 			Grade: grade, SuggestedGrade: -1,
 		}
-		if sug, ok := sugeridas[hit.ChunkID]; ok && grade < 0 {
+		if sug, ok := sugeridas[hit.ChunkID]; ok && grade < 0 && !sug.Rejected {
 			row.SuggestedGrade, row.SuggestedReason = sug.Grade, sug.Reason
 		}
 		if grade < 0 {

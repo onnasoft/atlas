@@ -8,27 +8,45 @@
     </div>
   </div>
   <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
-  {{if .ExpertOnly}}
-  <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
-  {{else if ge .SuggestedGrade 0}}
-  <p class="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests grade {{.SuggestedGrade}}</strong>: {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until a person picks a grade. The button marked AI accepts it.</p>
-  {{end}}
-  {{template "relevance_judge" .}}
+  {{template "relevance_block" .}}
 </li>
 {{end}}
 
-{{define "relevance_judge"}}
-<form id="juez-{{.ChunkID}}" hx-post="/admin/relevance/judgment" hx-target="this" hx-swap="outerHTML"
-      class="mt-3 flex flex-wrap items-center gap-2">
-  <input type="hidden" name="query" value="{{.Query}}">
-  <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
-  <input type="hidden" name="document_id" value="{{.DocumentID}}">
-  <input type="hidden" name="url" value="{{.URL}}">
-  <span class="mr-1 text-xs text-slate-500">Relevance:</span>
-  {{range .Buttons}}
-  <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}{{if .Suggested}} · AI{{end}}</button>
+{{define "relevance_block"}}
+<div id="row-{{.ChunkID}}" class="mt-3">
+  {{if .ExpertOnly}}
+  <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
+  {{else if and (ge .SuggestedGrade 0) (lt .Grade 0)}}
+  <p class="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests grade {{.SuggestedGrade}}</strong>: {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until you accept it or grade the result yourself.</p>
+  <div class="mt-2 flex flex-wrap items-center gap-2">
+    <form hx-post="/admin/relevance/suggestion/accept" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
+      <input type="hidden" name="query" value="{{.Query}}">
+      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+      <input type="hidden" name="document_id" value="{{.DocumentID}}">
+      <input type="hidden" name="url" value="{{.URL}}">
+      <button type="submit" class="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700">Accept grade {{.SuggestedGrade}}</button>
+    </form>
+    <form hx-post="/admin/relevance/suggestion/reject" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
+      <input type="hidden" name="query" value="{{.Query}}">
+      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+      <input type="hidden" name="document_id" value="{{.DocumentID}}">
+      <input type="hidden" name="url" value="{{.URL}}">
+      <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Reject suggestion</button>
+    </form>
+  </div>
   {{end}}
-</form>
+  <form id="juez-{{.ChunkID}}" hx-post="/admin/relevance/judgment" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML"
+        class="mt-3 flex flex-wrap items-center gap-2">
+    <input type="hidden" name="query" value="{{.Query}}">
+    <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+    <input type="hidden" name="document_id" value="{{.DocumentID}}">
+    <input type="hidden" name="url" value="{{.URL}}">
+    <span class="mr-1 text-xs text-slate-500">Relevance:</span>
+    {{range .Buttons}}
+    <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}{{if .Suggested}} · AI{{end}}</button>
+    {{end}}
+  </form>
+</div>
 {{end}}
 
 {{define "relevance_report"}}
