@@ -177,7 +177,7 @@
 {{end}}
 
 {{define "relevance_evaluate"}}
-<div id="evaluate-controls" class="flex flex-wrap items-center gap-2"{{if .IsCandidate}} hx-get="/admin/relevance/evaluate-controls?q={{urlquery .Query}}" hx-trigger="relevance-changed from:body" hx-swap="outerHTML"{{end}}>
+<div id="evaluate-controls" class="flex flex-wrap items-center gap-2"{{if .IsCandidate}} hx-get="/admin/relevance/evaluate-controls?q={{urlquery .Query}}" hx-trigger="relevance-changed from:body" hx-sync="this:replace" hx-swap="outerHTML"{{end}}>
   {{if .IsCandidate}}
   {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
   {{if or .Evaluated .AllGraded}}
@@ -191,7 +191,12 @@
     {{end}}
   </form>
   {{else}}
-  <span class="text-xs text-slate-500">Grade every result to mark this query as evaluated.</span>
+  <div class="basis-full text-xs text-slate-600">
+    <p>{{len .Pending}} result(s) left to grade before this query can be marked as evaluated:</p>
+    <ul class="mt-1 list-disc pl-5">
+      {{range .Pending}}<li><a href="#fila-{{.ChunkID}}" class="text-sky-700 hover:underline">{{.Title}}</a>{{if .Expert}} <span class="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">expert review</span>{{end}}</li>{{end}}
+    </ul>
+  </div>
   {{end}}
   {{if and .Evaluated .NextQuery}}
   <a href="/admin/relevance?q={{urlquery .NextQuery}}" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">Take next query: {{.NextQuery}}</a>

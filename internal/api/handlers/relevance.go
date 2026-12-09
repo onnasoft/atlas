@@ -88,6 +88,9 @@ type relevancePage struct {
 	// HumanGrades counts the results a person has graded for this query. Suggest grades is disabled while
 	// it is not zero: Reset grades must come first.
 	HumanGrades int
+	// Pending lists the results that still lack a person's grade, so none is skipped. Results marked as
+	// sensitive have no suggestion, so they stay pending until a person grades them.
+	Pending []pendingItem
 	// AllGraded is true when every result of the query has a grade from a person.
 	AllGraded     bool
 	CandidatesJob jobView
@@ -180,6 +183,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 				}
 			}
 			data.AllGraded = len(rows) > 0 && data.HumanGrades == len(rows)
+			data.Pending = pendingOf(rows)
 		}
 	}
 	renderHTML(c, http.StatusOK, "relevance", data)
@@ -612,7 +616,26 @@ type evaluateView struct {
 	IsCandidate bool
 	Evaluated   bool
 	AllGraded   bool
+	Pending     []pendingItem
 	NextQuery   string
+}
+
+// pendingItem is a result that still needs a person's grade.
+type pendingItem struct {
+	ChunkID string
+	Title   string
+	Expert  bool // sensitive: no suggestion, a person must grade it
+}
+
+// pendingOf lists the results without a person's grade, in the order they appear on the page.
+func pendingOf(rows []judgmentRow) []pendingItem {
+	var out []pendingItem
+	for _, r := range rows {
+		if r.Grade < 0 {
+			out = append(out, pendingItem{ChunkID: r.ChunkID, Title: r.Title, Expert: r.ExpertOnly})
+		}
+	}
+	return out
 }
 
 // evaluateState reads whether the query is a suggested one, whether it is closed, whether every result has a
@@ -641,6 +664,7 @@ func (h *RelevanceHandler) evaluateState(ctx context.Context, query string) (eva
 		}
 	}
 	v.AllGraded = len(rows) > 0 && graded == len(rows)
+	v.Pending = pendingOf(rows)
 	return v, nil
 }
 

@@ -78,6 +78,10 @@ func TestEvaluateAgainAfterReset(t *testing.T) {
 	// state checks the evaluate controls: offer to mark, or show the query as evaluated.
 	state := func(label, q string, wantMark, wantEvaluated bool) {
 		ctl := send(r, http.MethodGet, "/admin/relevance/evaluate-controls?q="+url.QueryEscape(q), nil, nil, cookie).Body.String()
+		page := send(r, http.MethodGet, "/admin/relevance?q="+url.QueryEscape(q), nil, nil, cookie).Body.String()
+		if !strings.Contains(page, `hx-sync="this:replace"`) {
+			t.Errorf("%s: the evaluate controls must replace a refresh that is still in flight", label)
+		}
 		if strings.Contains(ctl, "Mark as evaluated") != wantMark {
 			t.Errorf("%s: mark button = %v, want %v", label, strings.Contains(ctl, "Mark as evaluated"), wantMark)
 		}

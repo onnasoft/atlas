@@ -276,7 +276,7 @@ func TestGradedResultsMoveDownAndEvaluateNeedsEveryGrade(t *testing.T) {
 	if strings.Index(body, `id="juez-c2"`) > strings.Index(body, `id="juez-c1"`) {
 		t.Error("the result still to grade (c2) must come before the graded one (c1)")
 	}
-	if strings.Contains(body, "Mark as evaluated") || !strings.Contains(body, "Grade every result") {
+	if strings.Contains(body, "Mark as evaluated") || !strings.Contains(body, "left to grade") {
 		t.Error("with a result still to grade, the page must not offer to mark the query as evaluated")
 	}
 
@@ -331,5 +331,21 @@ func TestResultsShowTheFullSectionAsSafeHTML(t *testing.T) {
 	}
 	if strings.Contains(body, "Show full section") {
 		t.Error("the full section is shown from the start, without a button")
+	}
+}
+
+// A result that is still pending is named, with a link to it, so none is skipped: here the sensitive
+// "Pricing plans" result, which has no suggestion, is left for a person.
+func TestPendingResultsAreNamed(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{{Candidate: assistant.Candidate{Query: "cache"}, Status: "candidate"}}}
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 1}}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Candidates: cands, Grades: &fakeGrades{}})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	for _, want := range []string{"1 result(s) left to grade", `href="#fila-c2"`, "Pricing plans", "expert review"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page must name the pending result: missing %q", want)
+		}
 	}
 }
