@@ -29,6 +29,7 @@ type Deps struct {
 	Suggest      func(ctx context.Context) (assistant.Result, error) // nil if the assistant is not configured
 	Grades       handlers.GradeSuggester
 	Sections     handlers.SectionReader
+	Reports      handlers.ReportSnapshots
 	Policy       *assistant.Policy                   // what needs expert review; nil is the standard policy                             // nil if the assistant is not configured
 	Fetcher      *crawler.Fetcher                    // downloads robots.txt for the indexing screen
 	UserAgent    string                              // the same one the crawler uses
@@ -101,7 +102,7 @@ func Register(r *gin.Engine, d Deps) {
 	admin.POST("/indexing/start", ix.Start)
 	admin.GET("/indexing/progress", ix.Progress)
 
-	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest, Grades: d.Grades, Sections: d.Sections, Policy: d.Policy, Jobs: jobs.New()}
+	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest, Grades: d.Grades, Sections: d.Sections, Reports: d.Reports, Policy: d.Policy, Jobs: jobs.New()}
 	admin.GET("/relevance", rel.Page)
 	admin.POST("/relevance/judgment", rel.Judge)
 	admin.POST("/relevance/candidate", rel.Review)

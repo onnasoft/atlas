@@ -52,6 +52,7 @@ func main() {
 	var pool *pgxpool.Pool
 	var judgments relevance.Store
 	var candidates handlers.CandidateReviewer
+	var reports handlers.ReportSnapshots // nil: the report is calculated on every visit
 	if cfg.DatabaseURL != "" {
 		pool, err = store.Open(context.Background(), cfg.DatabaseURL)
 		if err != nil {
@@ -60,6 +61,7 @@ func main() {
 		}
 		judgments = store.NewJudgments(pool)
 		candidates = store.NewCandidateQueries(pool)
+		reports = store.NewReports(pool)
 	}
 
 	// Destination of the processed documents: atlas-storage, if it is configured.
@@ -139,6 +141,7 @@ func main() {
 		Judgments:    judgments,
 		Candidates:   candidates,
 		Sections:     sections,
+		Reports:      reports,
 		Suggest:      suggest,
 		Grades:       grades,
 		Policy:       policy,

@@ -2,13 +2,16 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -38,6 +41,8 @@ type RelevanceHandler struct {
 	SuggestQueries func(ctx context.Context) (assistant.Result, error)
 	// Grades suggests grades for a query's results. nil if it is not configured.
 	Grades GradeSuggester
+	// Reports keeps the last report. nil: the report is calculated on every visit.
+	Reports ReportSnapshots
 	// Sections reads the full text of a result, so a person can grade it with all the context. nil if the
 	// storage is not configured.
 	Sections SectionReader
@@ -76,8 +81,10 @@ type relevancePage struct {
 	Notice     string
 	Enabled    bool
 	Rows       []judgmentRow
-	Candidates []assistant.Stored
-	CanSuggest bool
+	Candidates []assistant.Stored // the suggested queries on this page
+	// CandidatePager links to the other pages of suggested queries.
+	CandidatePager pager
+	CanSuggest     bool
 	// CanSuggestGrades enables the button that asks the assistant for grades on this query's results.
 	CanSuggestGrades bool
 	// IsCandidate, Evaluated and NextQuery describe the query being viewed: whether it is one of the suggested
@@ -135,6 +142,21 @@ type reportPage struct {
 	Notice  string
 	Summary relevance.Comparison
 	Queries []relevance.QueryResult
+	// ComputedAt is when the report was calculated; Saved is true when it comes from the saved copy.
+	ComputedAt time.Time
+	Saved      bool
+}
+
+// ReportSnapshots keeps the last relevance report, so the page can show it without recalculating.
+type ReportSnapshots interface {
+	Save(ctx context.Context, payload []byte) error
+	Load(ctx context.Context) (payload []byte, computedAt time.Time, found bool, err error)
+}
+
+// savedReport is what is stored: the averages and the per-query results.
+type savedReport struct {
+	Summary relevance.Comparison
+	Queries []relevance.QueryResult
 }
 
 const ()
@@ -167,8 +189,8 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 			if err != nil {
 				logger.Default.With("error", err.Error()).Error("could not list candidate queries")
 			}
-			data.Candidates = cands
 			data.IsCandidate, data.Evaluated, data.NextQuery = candidateFocus(cands, data.Query)
+			data.Candidates, data.CandidatePager = paginate(cands, data.Query, c.Query("page"))
 		}
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
 			rows, err := h.results(c.Request.Context(), data.Query)
@@ -302,18 +324,44 @@ func (h *RelevanceHandler) RejectSuggestion(c *gin.Context) {
 }
 
 // Report computes the report over all the judged queries.
+// Report shows the saved relevance report. It is calculated only when there is none yet, or when the page
+// asks to recalculate: then the new report is saved for the next visit.
 func (h *RelevanceHandler) Report(c *gin.Context) {
 	if h.Searcher == nil || h.Store == nil {
 		renderPartialHTML(c, "relevance", "relevance_report", reportPage{Notice: msgRelevanceNoSearch})
 		return
 	}
-	results, comparison, err := relevance.Report(c.Request.Context(), h.Searcher, h.Store, relevanceK)
+	ctx := c.Request.Context()
+	recalculate := c.Query("recalculate") == "1"
+	if h.Reports != nil && !recalculate {
+		payload, at, found, err := h.Reports.Load(ctx)
+		if err != nil {
+			logger.Default.With("error", err.Error()).Error("could not read the saved relevance report")
+		} else if found {
+			var saved savedReport
+			if err := json.Unmarshal(payload, &saved); err == nil {
+				renderPartialHTML(c, "relevance", "relevance_report", reportPage{Summary: saved.Summary, Queries: saved.Queries, ComputedAt: at, Saved: true})
+				return
+			}
+		}
+	}
+	results, comparison, err := relevance.Report(ctx, h.Searcher, h.Store, relevanceK)
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("could not compute the relevance report")
 		renderPartialHTML(c, "relevance", "relevance_report", reportPage{Notice: "Could not compute the report. Check that storage is responding."})
 		return
 	}
-	renderPartialHTML(c, "relevance", "relevance_report", reportPage{Summary: comparison, Queries: results})
+	now := time.Now()
+	if h.Reports != nil {
+		payload, err := json.Marshal(savedReport{Summary: comparison, Queries: results})
+		if err == nil {
+			err = h.Reports.Save(ctx, payload)
+		}
+		if err != nil {
+			logger.Default.With("error", err.Error()).Error("could not save the relevance report")
+		}
+	}
+	renderPartialHTML(c, "relevance", "relevance_report", reportPage{Summary: comparison, Queries: results, ComputedAt: now})
 }
 
 // results gathers the first results of the lexical and of the hybrid search, without repeating chunks,
@@ -618,6 +666,62 @@ type evaluateView struct {
 	AllGraded   bool
 	Pending     []pendingItem
 	NextQuery   string
+}
+
+// candidatesPerPage is how many suggested queries a page shows.
+const candidatesPerPage = 10
+
+// pager links between the pages of a list. It is empty when the list fits on one page.
+type pager struct {
+	Prev, Next string
+	Links      []pageLink
+}
+
+// pageLink is one numbered page of the list.
+type pageLink struct {
+	Number  int
+	URL     string
+	Current bool
+}
+
+// paginate returns the items of the requested page, and the links to the others. A missing or invalid page
+// number shows the first page; a page past the end shows the last one.
+func paginate(items []assistant.Stored, query, page string) ([]assistant.Stored, pager) {
+	pages := (len(items) + candidatesPerPage - 1) / candidatesPerPage
+	if pages <= 1 {
+		return items, pager{}
+	}
+	current, err := strconv.Atoi(page)
+	if err != nil || current < 1 {
+		current = 1
+	}
+	if current > pages {
+		current = pages
+	}
+	start := (current - 1) * candidatesPerPage
+	end := min(start+candidatesPerPage, len(items))
+
+	p := pager{}
+	if current > 1 {
+		p.Prev = pageURL(query, current-1)
+	}
+	if current < pages {
+		p.Next = pageURL(query, current+1)
+	}
+	for n := 1; n <= pages; n++ {
+		p.Links = append(p.Links, pageLink{Number: n, URL: pageURL(query, n), Current: n == current})
+	}
+	return items[start:end], p
+}
+
+// pageURL is the address of one page of the suggested queries, keeping the query being judged.
+func pageURL(query string, n int) string {
+	v := url.Values{}
+	if query != "" {
+		v.Set("q", query)
+	}
+	v.Set("page", strconv.Itoa(n))
+	return "/admin/relevance?" + v.Encode()
 }
 
 // pendingItem is a result that still needs a person's grade.

@@ -3,6 +3,7 @@ package routes_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -163,5 +164,28 @@ func TestRelevanceSuggestShowsErrorsAndNeedsConfiguration(t *testing.T) {
 	rec := send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("not configured: status %d, want 503", rec.Code)
+	}
+}
+
+// Suggested queries are shown ten to a page, with links to the other pages.
+func TestSuggestedQueriesArePaginated(t *testing.T) {
+	var items []assistant.Stored
+	for i := 1; i <= 25; i++ {
+		items = append(items, assistant.Stored{Candidate: assistant.Candidate{Query: fmt.Sprintf("query %02d", i)}, Status: "candidate"})
+	}
+	cands := &fakeCandidates{items: items}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}, Candidates: cands})
+	cookie, _ := adminSession(t, r)
+
+	page2 := send(r, http.MethodGet, "/admin/relevance?page=2", nil, nil, cookie).Body.String()
+	if !strings.Contains(page2, "query 11") || !strings.Contains(page2, "query 20") || strings.Contains(page2, "query 10<") || strings.Contains(page2, "query 21") {
+		t.Errorf("page 2 must show queries 11 to 20 only")
+	}
+	if !strings.Contains(page2, `aria-current="page"`) || !strings.Contains(page2, `href="/admin/relevance?page=3"`) {
+		t.Error("page 2 must mark itself and link to page 3")
+	}
+	last := send(r, http.MethodGet, "/admin/relevance?page=9", nil, nil, cookie).Body.String()
+	if !strings.Contains(last, "query 25") {
+		t.Error("a page past the end must show the last page")
 	}
 }

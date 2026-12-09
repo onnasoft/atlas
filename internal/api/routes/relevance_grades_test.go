@@ -352,3 +352,43 @@ func TestPendingResultsAreHighlighted(t *testing.T) {
 		t.Error("a graded result must not be highlighted")
 	}
 }
+
+// fakeReports keeps the saved report in memory.
+type fakeReports struct {
+	payload []byte
+	at      time.Time
+	saves   int
+}
+
+func (f *fakeReports) Save(_ context.Context, payload []byte) error {
+	f.payload, f.at, f.saves = payload, time.Now(), f.saves+1
+	return nil
+}
+
+func (f *fakeReports) Load(context.Context) ([]byte, time.Time, bool, error) {
+	return f.payload, f.at, f.payload != nil, nil
+}
+
+// The report is calculated once, saved, and shown from the saved copy until it is recalculated.
+func TestReportIsSavedAndShownUntilRecalculated(t *testing.T) {
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 2, "c2": 0}}}
+	reports := &fakeReports{}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Reports: reports})
+	cookie, _ := adminSession(t, r)
+
+	first := send(r, http.MethodGet, "/admin/relevance/report", nil, nil, cookie).Body.String()
+	if reports.saves != 1 {
+		t.Fatalf("the first report must be calculated and saved, saves = %d", reports.saves)
+	}
+	second := send(r, http.MethodGet, "/admin/relevance/report", nil, nil, cookie).Body.String()
+	if reports.saves != 1 {
+		t.Errorf("a visit must show the saved report, not calculate it again: saves = %d", reports.saves)
+	}
+	if !strings.Contains(second, "saved; press Recalculate") || strings.Contains(first, "saved; press Recalculate") {
+		t.Error("the saved report must say it is saved, and the first calculation must not")
+	}
+	send(r, http.MethodGet, "/admin/relevance/report?recalculate=1", nil, nil, cookie)
+	if reports.saves != 2 {
+		t.Errorf("Recalculate must calculate and save again: saves = %d", reports.saves)
+	}
+}

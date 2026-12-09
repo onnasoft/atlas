@@ -86,6 +86,13 @@
             {{range .Candidates}}{{template "relevance_candidate" .}}{{end}}
           </ol>
           {{end}}
+          {{if .CandidatePager.Links}}
+          <nav aria-label="Pages of suggested queries" class="mt-4 flex flex-wrap items-center gap-1 text-sm">
+            {{if .CandidatePager.Prev}}<a href="{{.CandidatePager.Prev}}" class="rounded-lg px-3 py-1.5 text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">Previous</a>{{end}}
+            {{range .CandidatePager.Links}}<a href="{{.URL}}"{{if .Current}} aria-current="page" class="rounded-lg bg-sky-600 px-3 py-1.5 text-white"{{else}} class="rounded-lg px-3 py-1.5 text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"{{end}}>{{.Number}}</a>{{end}}
+            {{if .CandidatePager.Next}}<a href="{{.CandidatePager.Next}}" class="rounded-lg px-3 py-1.5 text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">Next</a>{{end}}
+          </nav>
+          {{end}}
         </section>
         {{end}}
 
@@ -93,7 +100,7 @@
           <div class="flex items-center justify-between gap-4">
             <h2 id="informe-titulo" class="text-lg font-semibold text-slate-900">Report</h2>
             {{if .Enabled}}
-            <button type="button" hx-get="/admin/relevance/report" hx-target="#informe" hx-swap="innerHTML"
+            <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
                     class="rounded-lg px-3 py-1.5 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50">Recalculate</button>
             {{end}}
           </div>

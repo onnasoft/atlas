@@ -68,7 +68,7 @@
   {{if .Notice}}
   <p class="text-sm text-amber-800">{{.Notice}}</p>
   {{else if .Queries}}
-  <p class="mb-4 text-xs text-slate-500">Averages over the evaluable queries ({{.Summary.Lexical.Queries}} of {{len .Queries}}). Unjudged results count as not relevant.</p>
+  <p class="mb-4 text-xs text-slate-500">Averages over the evaluable queries ({{.Summary.Lexical.Queries}} of {{len .Queries}}). Unjudged results count as not relevant.{{if not .ComputedAt.IsZero}} Calculated {{.ComputedAt.Format "2006-01-02 15:04"}}{{if .Saved}} (saved; press Recalculate to update){{end}}.{{end}}</p>
   <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
     <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · text</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Lexical.NDCG}}</dd></div>
     <div><dt class="text-xs uppercase tracking-wide text-slate-500">nDCG@10 · hybrid</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{printf "%.3f" .Summary.Hybrid.NDCG}}</dd></div>
