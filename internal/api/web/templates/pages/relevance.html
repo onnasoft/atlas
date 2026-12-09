@@ -118,11 +118,23 @@
           <div class="flex items-center justify-between gap-4">
             <h2 id="informe-titulo" class="text-lg font-semibold text-slate-900">Report</h2>
             {{if .Enabled}}
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3" x-data="{ confirmRecalc: false }" @keydown.escape.window="confirmRecalc = false">
               <span id="report-busy" class="htmx-indicator text-xs text-slate-500">Recalculating the report, this takes several seconds…</span>
-              <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
-                      hx-disabled-elt="this" hx-indicator="#report-busy"{{if .ReportBusy}} disabled aria-disabled="true"{{end}}
+              <button type="button" @click="confirmRecalc = true"{{if .ReportBusy}} disabled aria-disabled="true"{{end}}
                       class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60">Recalculate</button>
+              <div x-show="confirmRecalc" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                <div role="dialog" aria-modal="true" aria-labelledby="recalc-title" @click.outside="confirmRecalc = false"
+                     class="w-full max-w-md rounded-xl bg-white p-5 text-left shadow-xl">
+                  <h3 id="recalc-title" class="text-base font-semibold text-slate-900">Recalculate the report?</h3>
+                  <p class="mt-2 text-sm text-slate-600">It runs every judged query again against storage, which takes several seconds, and replaces the saved report.</p>
+                  <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" @click="confirmRecalc = false" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">Cancel</button>
+                    <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
+                            hx-disabled-elt="this" hx-indicator="#report-busy" @click="confirmRecalc = false"
+                            class="rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white hover:bg-sky-700">Recalculate</button>
+                  </div>
+                </div>
+              </div>
             </div>
             {{end}}
           </div>

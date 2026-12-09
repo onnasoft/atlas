@@ -606,14 +606,22 @@ func (h *RelevanceHandler) Review(c *gin.Context) {
 // jobView is what the page shows for a background action: its button, its progress and its last result.
 type jobView struct {
 	Name, Label, Action, Query, Hint string
-	Running, Failed                  bool
-	Message                          string
+	// Confirm is what the confirmation dialog asks before the job starts.
+	Confirm         string
+	Running, Failed bool
+	Message         string
+}
+
+// jobConfirm is the question asked before each background job starts.
+var jobConfirm = map[string]string{
+	"candidates": "The assistant reads sample documents in each language and proposes new queries. It can take a few minutes and calls the model once per language.",
+	"grades":     "The suggested grades are only suggestions: each result still needs your accept or your own grade.",
 }
 
 // jobView reads the state of a background job. The model and storage calls can take minutes, so the
 // page shows the job instead of waiting for it.
 func (h *RelevanceHandler) jobView(name, label, action, query, hint string) jobView {
-	v := jobView{Name: name, Label: label, Action: action, Query: query, Hint: hint}
+	v := jobView{Name: name, Label: label, Action: action, Query: query, Hint: hint, Confirm: jobConfirm[name]}
 	if h.Jobs == nil {
 		return v
 	}
