@@ -51,7 +51,7 @@ func (c *CandidateQueries) Add(ctx context.Context, model string, cands []assist
 // List returns every candidate query with its status, in the order they were proposed.
 func (c *CandidateQueries) List(ctx context.Context) ([]assistant.Stored, error) {
 	rows, err := c.pool.Query(ctx, `
-		SELECT query, language, rationale, document_ids, status
+		SELECT query, language, rationale, document_ids, status, evaluated_at IS NOT NULL
 		FROM candidate_queries
 		ORDER BY id`)
 	if err != nil {
@@ -62,12 +62,23 @@ func (c *CandidateQueries) List(ctx context.Context) ([]assistant.Stored, error)
 	var out []assistant.Stored
 	for rows.Next() {
 		var s assistant.Stored
-		if err := rows.Scan(&s.Query, &s.Language, &s.Rationale, &s.DocumentIDs, &s.Status); err != nil {
+		if err := rows.Scan(&s.Query, &s.Language, &s.Rationale, &s.DocumentIDs, &s.Status, &s.Evaluated); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// SetEvaluated marks a query as closed, or reopens it. The second result is false if there is no such query.
+func (c *CandidateQueries) SetEvaluated(ctx context.Context, query string, evaluated bool) (bool, error) {
+	tag, err := c.pool.Exec(ctx,
+		`UPDATE candidate_queries SET evaluated_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE query = $1`,
+		query, evaluated)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // SetStatus changes the status of the candidate with that query and returns its updated row. The second
@@ -76,8 +87,8 @@ func (c *CandidateQueries) SetStatus(ctx context.Context, query, status string) 
 	var s assistant.Stored
 	err := c.pool.QueryRow(ctx, `
 		UPDATE candidate_queries SET status = $2 WHERE query = $1
-		RETURNING query, language, rationale, document_ids, status`, query, status).
-		Scan(&s.Query, &s.Language, &s.Rationale, &s.DocumentIDs, &s.Status)
+		RETURNING query, language, rationale, document_ids, status, evaluated_at IS NOT NULL`, query, status).
+		Scan(&s.Query, &s.Language, &s.Rationale, &s.DocumentIDs, &s.Status, &s.Evaluated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return assistant.Stored{}, false, nil
 	}

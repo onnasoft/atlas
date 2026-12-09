@@ -113,7 +113,10 @@
       <p class="mt-1 text-xs text-slate-500">{{if .Language}}{{.Language}} · {{end}}{{.Rationale}}</p>
       <p class="mt-1 text-xs text-slate-500">{{len .DocumentIDs}} suggested document(s)</p>
     </div>
-    <span class="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium {{if eq .Status "approved"}}bg-emerald-100 text-emerald-800{{else if eq .Status "rejected"}}bg-slate-200 text-slate-600{{else}}bg-amber-100 text-amber-800{{end}}">{{.Status}}</span>
+    <div class="flex shrink-0 items-center gap-2">
+      {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
+      <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{if eq .Status "approved"}}bg-emerald-100 text-emerald-800{{else if eq .Status "rejected"}}bg-slate-200 text-slate-600{{else}}bg-amber-100 text-amber-800{{end}}">{{.Status}}</span>
+    </div>
   </div>
   <div class="mt-3 flex flex-wrap gap-2">
     {{if ne .Status "approved"}}

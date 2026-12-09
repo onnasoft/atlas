@@ -112,4 +112,6 @@ func (c *OpenAI) Complete(ctx context.Context, system, user string) (string, err
 type Stored struct {
 	Candidate
 	Status string // candidate, approved or rejected
+	// Evaluated is true once a person closed the query: every result it returned has a grade.
+	Evaluated bool
 }

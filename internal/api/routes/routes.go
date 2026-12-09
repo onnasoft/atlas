@@ -104,6 +104,7 @@ func Register(r *gin.Engine, d Deps) {
 	admin.GET("/relevance", rel.Page)
 	admin.POST("/relevance/judgment", rel.Judge)
 	admin.POST("/relevance/candidate", rel.Review)
+	admin.POST("/relevance/candidate/evaluate", rel.Evaluate)
 	admin.POST("/relevance/suggest", rel.Suggest)
 	admin.POST("/relevance/grades", rel.SuggestGrades)
 	admin.POST("/relevance/grades/reset", rel.ResetGrades)

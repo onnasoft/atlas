@@ -31,6 +31,46 @@ func (f *fakeCandidates) SetStatus(_ context.Context, query, status string) (ass
 	return assistant.Stored{}, false, nil
 }
 
+func (f *fakeCandidates) SetEvaluated(_ context.Context, query string, evaluated bool) (bool, error) {
+	for i := range f.items {
+		if f.items[i].Query == query {
+			f.items[i].Evaluated = evaluated
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func TestEvaluateNeedsCSRFAndOffersTheNextQuery(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{
+		{Candidate: assistant.Candidate{Query: "first query"}, Status: "approved"},
+		{Candidate: assistant.Candidate{Query: "second query"}, Status: "candidate"},
+	}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeRelevanceSearcher{}, Judgments: &fakeJudgments{}, Candidates: cands})
+	cookie, csrf := adminSession(t, r)
+	form := url.Values{"query": {"first query"}, "evaluated": {"1"}}
+
+	if rec := send(r, http.MethodPost, "/admin/relevance/candidate/evaluate", form, nil, cookie); rec.Code != http.StatusForbidden {
+		t.Errorf("without CSRF: status %d, want 403", rec.Code)
+	}
+	if cands.items[0].Evaluated {
+		t.Fatal("a request without CSRF must not close the query")
+	}
+
+	rec := send(r, http.MethodPost, "/admin/relevance/candidate/evaluate", form, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Refresh") != "true" || !cands.items[0].Evaluated {
+		t.Fatalf("status %d, refresh %q, evaluated %v", rec.Code, rec.Header().Get("HX-Refresh"), cands.items[0].Evaluated)
+	}
+	if cands.items[0].Status != "approved" {
+		t.Error("closing a query must not change its status")
+	}
+
+	page := send(r, http.MethodGet, "/admin/relevance?q=first+query", nil, nil, cookie).Body.String()
+	if !strings.Contains(page, "Reopen") || !strings.Contains(page, "Take next query: second query") {
+		t.Errorf("a closed query must offer to reopen it and to take the next one: %s", page)
+	}
+}
+
 func TestRelevancePageListsSuggestedQueries(t *testing.T) {
 	cands := &fakeCandidates{items: []assistant.Stored{
 		{Candidate: assistant.Candidate{Query: "cloud migration services", Language: "en", Rationale: "IT leaders", DocumentIDs: []string{"d1"}}, Status: "approved"},

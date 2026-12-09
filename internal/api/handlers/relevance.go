@@ -55,6 +55,7 @@ type GradeSuggester interface {
 type CandidateReviewer interface {
 	List(ctx context.Context) ([]assistant.Stored, error)
 	SetStatus(ctx context.Context, query, status string) (assistant.Stored, bool, error)
+	SetEvaluated(ctx context.Context, query string, evaluated bool) (bool, error)
 }
 
 // validCandidateStatus lists the statuses a person can set on a candidate query.
@@ -71,6 +72,11 @@ type relevancePage struct {
 	CanSuggest bool
 	// CanSuggestGrades enables the button that asks the assistant for grades on this query's results.
 	CanSuggestGrades bool
+	// IsCandidate, Evaluated and NextQuery describe the query being viewed: whether it is one of the suggested
+	// queries, whether a person closed it, and the next open query to take after it.
+	IsCandidate bool
+	Evaluated   bool
+	NextQuery   string
 	// HumanGrades counts the results a person has graded for this query. Suggest grades is disabled while
 	// it is not zero: Reset grades must come first.
 	HumanGrades   int
@@ -151,6 +157,7 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 				logger.Default.With("error", err.Error()).Error("could not list candidate queries")
 			}
 			data.Candidates = cands
+			data.IsCandidate, data.Evaluated, data.NextQuery = candidateFocus(cands, data.Query)
 		}
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
 			rows, err := h.results(c.Request.Context(), data.Query)
@@ -510,6 +517,55 @@ func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
 	if err := h.Grades.Reset(ctx, query); err != nil {
 		logger.Default.With("error", err.Error()).Error("could not clear suggestions")
 		c.String(http.StatusInternalServerError, "Could not reset the suggestions.")
+		return
+	}
+	c.Header("HX-Refresh", "true")
+	c.String(http.StatusOK, "")
+}
+
+// candidateFocus finds the query being viewed among the suggested queries. next is the first query after it
+// (wrapping around) that is still open: not closed and not rejected. It is empty if there is none.
+func candidateFocus(cands []assistant.Stored, query string) (isCandidate, evaluated bool, next string) {
+	idx := -1
+	for i, c := range cands {
+		if c.Query == query {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, false, ""
+	}
+	for k := 1; k < len(cands); k++ {
+		c := cands[(idx+k)%len(cands)]
+		if !c.Evaluated && c.Status != "rejected" {
+			return true, cands[idx].Evaluated, c.Query
+		}
+	}
+	return true, cands[idx].Evaluated, ""
+}
+
+// Evaluate closes a suggested query, or reopens it. It leaves the query's status alone, so an approved query
+// stays approved for the report.
+func (h *RelevanceHandler) Evaluate(c *gin.Context) {
+	if h.Candidates == nil {
+		c.String(http.StatusServiceUnavailable, msgRelevanceNoDB)
+		return
+	}
+	query := strings.TrimSpace(c.PostForm("query"))
+	if query == "" || len(query) > maxQueryLength {
+		c.String(http.StatusBadRequest, "Invalid query.")
+		return
+	}
+	evaluated := c.PostForm("evaluated") == "1"
+	found, err := h.Candidates.SetEvaluated(c.Request.Context(), query, evaluated)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("could not mark candidate query as evaluated")
+		c.String(http.StatusInternalServerError, "Could not update the query.")
+		return
+	}
+	if !found {
+		c.String(http.StatusNotFound, "No such suggested query.")
 		return
 	}
 	c.Header("HX-Refresh", "true")
