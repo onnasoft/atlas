@@ -42,7 +42,7 @@ assistant:
   api_key: ${ATLAS_OPENAI_API_KEY}
   model: ${ATLAS_OPENAI_MODEL}
   sample_size: 10   # documents shown to the model per run
-  queries: 30       # queries proposed per run
+  queries: 30       # queries proposed per language and run
   # standard: the assistant suggests grades, except for sensitive content (prices, health, money, law...)
   # expert:   the assistant suggests nothing; a person grades every result
   review: standard

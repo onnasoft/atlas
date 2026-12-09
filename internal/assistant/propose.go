@@ -7,9 +7,17 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/onnasoft/atlas/internal/document"
 )
+
+// languageName is the name the model should write in, for the codes the index uses.
+func languageName(code string) string {
+	names := map[string]string{"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
+		"it": "Italian", "ja": "Japanese", "zh": "Chinese", "ko": "Korean", "ru": "Russian"}
+	if n, ok := names[code]; ok {
+		return n
+	}
+	return code
+}
 
 // MaxExcerpt is the number of characters of each sample document sent to the model.
 const MaxExcerpt = 1500
@@ -38,35 +46,39 @@ const systemPrompt = `You design evaluation queries for a search engine over pub
 Given sample documents, propose the queries a real user would type into a search box to find them.
 Each query must be short: two to four words, the way people search, never a full sentence and never a list
 of many topics at once. Do not copy phrases from the documents, and do not repeat a query with small changes.
-Write each query in the language of the document it targets. Reply only with a JSON array, with no prose and
+Write every query in the language you are asked for, even when the sample documents are in other languages.
+Reply only with a JSON array, with no prose and
 no code fences.`
 
-// Propose asks the model for up to want queries for the samples and returns the ones that are valid:
-// the query is not empty and is not too long, the language is a basic code, the query is not a duplicate,
-// and it points only at samples that were sent. Invalid entries are dropped. It fails if none remain.
-func Propose(ctx context.Context, m Model, samples []Sample, want int) ([]Candidate, error) {
+// Propose asks the model for up to want queries in language for the samples and returns the ones that are
+// valid: the query is not empty and is not too long, the query is not a duplicate, and it points only at
+// samples that were sent. Invalid entries are dropped. It fails if none remain.
+func Propose(ctx context.Context, m Model, samples []Sample, want int, language string) ([]Candidate, error) {
 	if len(samples) == 0 {
 		return nil, errors.New("there are no sample documents")
 	}
 	if want < 1 {
 		return nil, errors.New("want must be at least 1")
 	}
-	raw, err := m.Complete(ctx, systemPrompt, userPrompt(samples, want))
+	if language == "" {
+		return nil, errors.New("the language of the queries is required")
+	}
+	raw, err := m.Complete(ctx, systemPrompt, userPrompt(samples, want, language))
 	if err != nil {
 		return nil, err
 	}
-	candidates, err := parse(raw, samples, want)
+	candidates, err := parse(raw, samples, want, language)
 	if err != nil {
 		return nil, err
 	}
 	return candidates, nil
 }
 
-func userPrompt(samples []Sample, want int) string {
+func userPrompt(samples []Sample, want int, language string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Propose up to %d queries. Each element of the array is an object with these fields:\n", want)
-	b.WriteString(`- "query": the search text, two to four words (string)` + "\n")
-	b.WriteString(`- "language": the query language as a basic code, "es" or "en" (string)` + "\n")
+	fmt.Fprintf(&b, "Propose up to %d queries written in %s (code %q). Each element of the array is an object with these fields:\n", want, languageName(language), language)
+	b.WriteString(`- "query": the search text, two to four words, in ` + languageName(language) + ` (string)` + "\n")
+	fmt.Fprintf(&b, "- \"language\": always %q (string)\n", language)
 	b.WriteString(`- "rationale": why this query matters, in one short sentence (string)` + "\n")
 	b.WriteString(`- "document_ids": the ids of the sample documents that should answer it (array of strings)` + "\n\n")
 	b.WriteString("Sample documents:\n")
@@ -83,7 +95,7 @@ func userPrompt(samples []Sample, want int) string {
 
 // parse reads the model's answer. It tolerates code fences and text around the array, but the array
 // itself must be valid JSON.
-func parse(raw string, samples []Sample, want int) ([]Candidate, error) {
+func parse(raw string, samples []Sample, want int, language string) ([]Candidate, error) {
 	start := strings.Index(raw, "[")
 	end := strings.LastIndex(raw, "]")
 	if start < 0 || end < start {
@@ -129,7 +141,7 @@ func parse(raw string, samples []Sample, want int) ([]Candidate, error) {
 		seen[key] = true
 		out = append(out, Candidate{
 			Query:       query,
-			Language:    document.NormalizeLanguage(it.Language),
+			Language:    language,
 			Rationale:   strings.TrimSpace(it.Rationale),
 			DocumentIDs: ids,
 		})

@@ -308,7 +308,7 @@ type AssistantConfig struct {
 	APIKey     string
 	Model      string
 	SampleSize int // documents shown to the model
-	Queries    int // queries requested per run
+	Queries    int // queries requested per language and run
 	// Review is "standard" (suggest grades except for sensitive content) or "expert" (no suggestions:
 	// a person grades every result).
 	Review         string

@@ -35,7 +35,7 @@ func TestProposeKeepsValidCandidates(t *testing.T) {
 		{"query": "sin documento", "language": "es", "rationale": "no valid id", "document_ids": ["ghost"]},
 		{"query": "caché del navegador", "language": "es-MX", "rationale": "spanish", "document_ids": ["d2"]}
 	]`}
-	got, err := Propose(context.Background(), m, samples, 10)
+	got, err := Propose(context.Background(), m, samples, 10, "en")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,24 @@ func TestProposeKeepsValidCandidates(t *testing.T) {
 	if got[0].Query != "http cache" || len(got[0].DocumentIDs) != 1 || got[0].DocumentIDs[0] != "d1" {
 		t.Errorf("first candidate = %+v; unknown ids must be dropped", got[0])
 	}
-	if got[1].Language != "es" {
-		t.Errorf("language = %q, want the primary subtag es", got[1].Language)
+	// The language is the one asked for, whatever the model wrote in its answer.
+	if got[1].Language != "en" {
+		t.Errorf("language = %q, want the requested en", got[1].Language)
+	}
+}
+
+// Generating in Spanish asks for Spanish queries and records them as Spanish.
+func TestProposeInSpanish(t *testing.T) {
+	m := &fakeModel{answer: `[{"query": "caché del navegador", "language": "en", "rationale": "x", "document_ids": ["d2"]}]`}
+	got, err := Propose(context.Background(), m, samples, 5, "es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Language != "es" {
+		t.Fatalf("got %+v, want one Spanish query", got)
+	}
+	if !strings.Contains(m.user, "Spanish") {
+		t.Errorf("the prompt must ask for Spanish queries: %s", m.user)
 	}
 }
 
@@ -56,7 +72,7 @@ func TestProposeRespectsWant(t *testing.T) {
 		{"query": "two", "document_ids": ["d1"]},
 		{"query": "three", "document_ids": ["d1"]}
 	]`}
-	got, err := Propose(context.Background(), m, samples, 2)
+	got, err := Propose(context.Background(), m, samples, 2, "en")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +83,7 @@ func TestProposeRespectsWant(t *testing.T) {
 
 func TestProposeToleratesCodeFences(t *testing.T) {
 	m := &fakeModel{answer: "Here you go:\n```json\n[{\"query\": \"etag\", \"language\": \"en\", \"document_ids\": [\"d1\"]}]\n```"}
-	got, err := Propose(context.Background(), m, samples, 5)
+	got, err := Propose(context.Background(), m, samples, 5, "en")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +100,7 @@ func TestProposeFailsWithoutValidQueries(t *testing.T) {
 	}
 	for name, answer := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := Propose(context.Background(), &fakeModel{answer: answer}, samples, 5)
+			_, err := Propose(context.Background(), &fakeModel{answer: answer}, samples, 5, "en")
 			if err == nil {
 				t.Error("want an error")
 			}
@@ -93,14 +109,14 @@ func TestProposeFailsWithoutValidQueries(t *testing.T) {
 }
 
 func TestProposeRequiresSamples(t *testing.T) {
-	if _, err := Propose(context.Background(), &fakeModel{answer: "[]"}, nil, 5); err == nil {
+	if _, err := Propose(context.Background(), &fakeModel{answer: "[]"}, nil, 5, "en"); err == nil {
 		t.Error("no samples must be an error")
 	}
 }
 
 func TestProposeSendsExcerptsAndIDs(t *testing.T) {
 	m := &fakeModel{answer: `[{"query": "x", "document_ids": ["d1"]}]`}
-	if _, err := Propose(context.Background(), m, samples, 3); err != nil {
+	if _, err := Propose(context.Background(), m, samples, 3, "en"); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"id: d1", "https://docs.example.org/cache", "Caches store responses.", "up to 3 queries"} {

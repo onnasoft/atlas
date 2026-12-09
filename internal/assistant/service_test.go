@@ -137,3 +137,39 @@ func TestIsPlaceholderHost(t *testing.T) {
 		}
 	}
 }
+
+// byLanguageLister lists only the documents of the language it is asked for.
+type byLanguageLister struct{ docs []document.Summary }
+
+func (f byLanguageLister) List(_ context.Context, filter document.ListFilter, _, _ int) ([]document.Summary, int, error) {
+	var out []document.Summary
+	for _, d := range f.docs {
+		if filter.Language == "" || d.Language == filter.Language {
+			out = append(out, d)
+		}
+	}
+	return out, len(out), nil
+}
+
+// Generate asks once for each language, with samples of that language, so Spanish gets its own queries.
+func TestGenerateRunsEachLanguage(t *testing.T) {
+	docs := []document.Summary{
+		{ID: "e1", URL: "https://docs.acme.org/x", Title: "Cache", Language: "en"},
+		{ID: "s1", URL: "https://docs.beta.org/y", Title: "Caché", Language: "es"},
+	}
+	content := fakeContent{texts: map[string]string{"e1": "English text.", "s1": "Texto en español."}}
+	model := &fakeModel{answer: `[{"query": "cache", "language": "en", "rationale": "r", "document_ids": ["e1", "s1"]}]`}
+	s := &Service{Model: model, Documents: byLanguageLister{docs}, Content: content, SampleSize: 5, Queries: 3}
+
+	res, err := s.Generate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	langs := map[string]bool{}
+	for _, c := range res.Candidates {
+		langs[c.Language] = true
+	}
+	if !langs["en"] || !langs["es"] || len(res.Candidates) != 2 {
+		t.Errorf("candidates %+v: each language must get its own queries", res.Candidates)
+	}
+}

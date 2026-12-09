@@ -35,7 +35,9 @@ type Service struct {
 	Content    ContentReader
 	Candidates CandidateStore // nil: proposals are returned but not saved (dry run)
 	SampleSize int
-	Queries    int
+	Queries    int // queries requested for each language
+	// Languages are the languages to generate queries in. Empty: every language the index has.
+	Languages []string
 }
 
 // Result is what a generation produced.
@@ -48,19 +50,42 @@ type Result struct {
 // listLimit is how many indexed documents are considered before choosing the sample.
 const listLimit = 500
 
-// Generate samples documents, asks the model for queries and saves them when a store is set.
+// Generate runs once for each language: it samples documents in that language, asks the model for queries in
+// it and saves them when a store is set. Queries are never shared between languages. It fails only if every
+// language failed.
 func (s *Service) Generate(ctx context.Context) (Result, error) {
-	samples, err := s.Sample(ctx)
-	if err != nil {
-		return Result{}, err
+	langs := s.Languages
+	if len(langs) == 0 {
+		var err error
+		if langs, err = s.indexedLanguages(ctx); err != nil {
+			return Result{}, err
+		}
 	}
-	cands, err := Propose(ctx, s.Model, samples, s.Queries)
-	if err != nil {
-		return Result{Samples: samples}, err
+	var res Result
+	var lastErr error
+	for _, lang := range langs {
+		samples, err := s.sampleIn(ctx, lang)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		cands, err := Propose(ctx, s.Model, samples, s.Queries, lang)
+		if err != nil {
+			lastErr = fmt.Errorf("%s: %w", lang, err)
+			continue
+		}
+		res.Samples = append(res.Samples, samples...)
+		res.Candidates = append(res.Candidates, cands...)
 	}
-	res := Result{Samples: samples, Candidates: cands}
+	if len(res.Candidates) == 0 {
+		if lastErr == nil {
+			lastErr = errors.New("there are no documents to sample: crawl some sites first")
+		}
+		return res, lastErr
+	}
 	if s.Candidates != nil {
-		res.Added, err = s.Candidates.Add(ctx, s.ModelName, cands)
+		added, err := s.Candidates.Add(ctx, s.ModelName, res.Candidates)
+		res.Added = added
 		if err != nil {
 			return res, fmt.Errorf("saving the candidates: %w", err)
 		}
@@ -72,7 +97,31 @@ func (s *Service) Generate(ctx context.Context) (Result, error) {
 // many sites instead of the most recent site only. The choice is deterministic: hosts are sorted and each
 // host keeps the order of the index. Documents whose text can no longer be read are skipped.
 func (s *Service) Sample(ctx context.Context) ([]Sample, error) {
+	return s.sampleIn(ctx, "")
+}
+
+// indexedLanguages returns the languages of the indexed documents, sorted.
+func (s *Service) indexedLanguages(ctx context.Context) ([]string, error) {
 	docs, _, err := s.Documents.List(ctx, document.ListFilter{}, listLimit, 0)
+	if err != nil {
+		return nil, fmt.Errorf("listing documents: %w", err)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range docs {
+		lang := document.NormalizeLanguage(d.Language)
+		if lang != "" && !seen[lang] {
+			seen[lang] = true
+			out = append(out, lang)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// sampleIn is Sample restricted to the documents of one language. "" is every language.
+func (s *Service) sampleIn(ctx context.Context, language string) ([]Sample, error) {
+	docs, _, err := s.Documents.List(ctx, document.ListFilter{Language: language}, listLimit, 0)
 	if err != nil {
 		return nil, fmt.Errorf("listing documents: %w", err)
 	}
