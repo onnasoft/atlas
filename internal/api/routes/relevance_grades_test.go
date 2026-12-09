@@ -334,18 +334,21 @@ func TestResultsShowTheFullSectionAsSafeHTML(t *testing.T) {
 	}
 }
 
-// A result that is still pending is named, with a link to it, so none is skipped: here the sensitive
-// "Pricing plans" result, which has no suggestion, is left for a person.
-func TestPendingResultsAreNamed(t *testing.T) {
+// A result that is still pending is highlighted, so none is skipped: here the sensitive "Pricing plans"
+// result, which has no suggestion, is left for a person.
+func TestPendingResultsAreHighlighted(t *testing.T) {
 	cands := &fakeCandidates{items: []assistant.Stored{{Candidate: assistant.Candidate{Query: "cache"}, Status: "candidate"}}}
 	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 1}}}
 	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Candidates: cands, Grades: &fakeGrades{}})
 	cookie, _ := adminSession(t, r)
 
 	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
-	for _, want := range []string{"1 result(s) left to grade", `href="#fila-c2"`, "Pricing plans", "expert review"} {
+	for _, want := range []string{"1 result(s) left to grade", `id="fila-c2" class="rounded-xl border border-slate-200 border-l-4 p-4 border-l-amber-400 bg-amber-50"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the page must name the pending result: missing %q", want)
+			t.Errorf("the page must highlight the pending result: missing %q", want)
 		}
+	}
+	if !strings.Contains(body, `id="fila-c1" class="rounded-xl border border-slate-200 border-l-4 p-4 border-l-slate-200 bg-white"`) {
+		t.Error("a graded result must not be highlighted")
 	}
 }

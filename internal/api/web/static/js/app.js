@@ -26,7 +26,13 @@
     var list = document.getElementById("results-list");
     if (!list) return;
     Array.prototype.slice.call(list.children).forEach(function (item) {
-      if (item.querySelector('[data-judged="1"]')) list.appendChild(item);
+      var judged = !!item.querySelector('[data-judged="1"]');
+      // A result still to grade is highlighted; once a person grades it, it returns to the plain style.
+      item.classList.toggle("border-l-amber-400", !judged);
+      item.classList.toggle("bg-amber-50", !judged);
+      item.classList.toggle("border-l-slate-200", judged);
+      item.classList.toggle("bg-white", judged);
+      if (judged) list.appendChild(item);
     });
   });
 
