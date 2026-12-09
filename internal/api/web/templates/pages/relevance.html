@@ -27,6 +27,11 @@
           <input id="q" name="q" type="search" value="{{.Query}}" required maxlength="500"
                  placeholder="e.g. browser cache"
                  class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+          <label for="language" class="sr-only">Language</label>
+          <select id="language" name="language" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+            <option value="">All languages</option>
+            {{range .Languages}}<option value="{{.}}"{{if eq . $.Language}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
           <button type="submit" class="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">Search</button>
         </form>
 
@@ -81,6 +86,19 @@
           <h2 id="candidates-title" class="text-lg font-semibold text-slate-900">Suggested queries</h2>
           <p class="mt-2 text-sm text-slate-600">Proposed by the assistant from the indexed documents. Approve the queries you want to measure, search each one above to judge its results, then recalculate the report.</p>
           {{if .CanSuggest}}<div class="mt-2 flex flex-wrap items-center gap-2">{{template "relevance_job" .CandidatesJob}}</div>{{end}}
+          {{if or .Candidates .ListLanguage}}
+          <form method="get" action="/admin/relevance" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            {{if .Query}}<input type="hidden" name="q" value="{{.Query}}">{{end}}
+            {{if .Language}}<input type="hidden" name="language" value="{{.Language}}">{{end}}
+            <label for="qlang" class="text-slate-600">Language of the suggested queries</label>
+            <select id="qlang" name="qlang" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30">
+              <option value="">All languages</option>
+              {{range .Languages}}<option value="{{.}}"{{if eq . $.ListLanguage}} selected{{end}}>{{.}}</option>{{end}}
+            </select>
+            <button type="submit" class="rounded-lg px-3 py-1.5 font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50">Filter</button>
+          </form>
+          {{end}}
+          {{if not .Candidates}}<p class="mt-3 text-sm text-slate-500">No suggested queries in this language.</p>{{end}}
           {{if .Candidates}}
           <ol class="mt-3 space-y-3">
             {{range .Candidates}}{{template "relevance_candidate" .}}{{end}}

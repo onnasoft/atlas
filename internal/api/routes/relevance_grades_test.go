@@ -392,3 +392,51 @@ func TestReportIsSavedAndShownUntilRecalculated(t *testing.T) {
 		t.Errorf("Recalculate must calculate and save again: saves = %d", reports.saves)
 	}
 }
+
+// recordingSearcher remembers the language each search asked for.
+type recordingSearcher struct {
+	fakeGradeSearcher
+	languages *[]string
+}
+
+func (r recordingSearcher) LexicalSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	*r.languages = append(*r.languages, q.Language)
+	return r.fakeGradeSearcher.LexicalSearch(ctx, q)
+}
+
+func (r recordingSearcher) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	*r.languages = append(*r.languages, q.Language)
+	return r.fakeGradeSearcher.HybridSearch(ctx, q)
+}
+
+// fakeLanguages lists the languages of the index.
+type fakeLanguages []string
+
+func (f fakeLanguages) Languages(context.Context) ([]string, error) { return f, nil }
+
+// The language filter limits the search, and the page offers the languages of the index.
+func TestRelevanceSearchFiltersByLanguage(t *testing.T) {
+	var asked []string
+	r := appWithCrawler(t, routes.Deps{
+		Search:    recordingSearcher{languages: &asked},
+		Judgments: &fakeJudgments{},
+		Languages: fakeLanguages{"en", "es"},
+	})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/relevance?q=cache&language=es", nil, nil, cookie).Body.String()
+	if len(asked) == 0 {
+		t.Fatal("the search did not run")
+	}
+	for _, lang := range asked {
+		if lang != "es" {
+			t.Errorf("searches must be limited to es, got %q", lang)
+		}
+	}
+	if !strings.Contains(body, `<option value="es" selected>`) {
+		t.Error("the page must show the selected language")
+	}
+	if !strings.Contains(body, "All languages") {
+		t.Error("the page must offer the all-languages choice")
+	}
+}

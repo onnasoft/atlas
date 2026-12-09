@@ -142,6 +142,7 @@ func main() {
 		Candidates:   candidates,
 		Sections:     sections,
 		Reports:      reports,
+		Languages:    docIndex,
 		Suggest:      suggest,
 		Grades:       grades,
 		Policy:       policy,

@@ -189,3 +189,47 @@ func TestSuggestedQueriesArePaginated(t *testing.T) {
 		t.Error("a page past the end must show the last page")
 	}
 }
+
+// Queries still to approve or to evaluate come before the evaluated and the rejected ones.
+func TestPendingSuggestedQueriesComeFirst(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{
+		{Candidate: assistant.Candidate{Query: "done query"}, Status: "approved", Evaluated: true},
+		{Candidate: assistant.Candidate{Query: "dropped query"}, Status: "rejected"},
+		{Candidate: assistant.Candidate{Query: "to approve"}, Status: "candidate"},
+		{Candidate: assistant.Candidate{Query: "to evaluate"}, Status: "approved"},
+	}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}, Candidates: cands})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/relevance", nil, nil, cookie).Body.String()
+	order := []string{"to approve", "to evaluate", "done query", "dropped query"}
+	last := -1
+	for _, q := range order {
+		i := strings.Index(body, ">"+q+"<")
+		if i < 0 {
+			i = strings.Index(body, q)
+		}
+		if i < 0 || i < last {
+			t.Fatalf("%q must appear in the order %v", q, order)
+		}
+		last = i
+	}
+}
+
+// The language filter shows only the suggested queries of that language.
+func TestSuggestedQueriesFilterByLanguage(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{
+		{Candidate: assistant.Candidate{Query: "english one", Language: "en"}, Status: "candidate"},
+		{Candidate: assistant.Candidate{Query: "consulta espanola", Language: "es"}, Status: "candidate"},
+	}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}, Candidates: cands, Languages: fakeLanguages{"en", "es"}})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/relevance?qlang=es", nil, nil, cookie).Body.String()
+	if !strings.Contains(body, "consulta espanola") || strings.Contains(body, "english one") {
+		t.Error("the filter must show only the Spanish suggested queries")
+	}
+	if !strings.Contains(body, `<option value="es" selected>`) {
+		t.Error("the filter must show the selected language")
+	}
+}

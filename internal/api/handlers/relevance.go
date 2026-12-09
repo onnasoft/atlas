@@ -41,6 +41,8 @@ type RelevanceHandler struct {
 	SuggestQueries func(ctx context.Context) (assistant.Result, error)
 	// Grades suggests grades for a query's results. nil if it is not configured.
 	Grades GradeSuggester
+	// Languages lists the languages of the index, for the language filter. nil: no filter.
+	Languages LanguageLister
 	// Reports keeps the last report. nil: the report is calculated on every visit.
 	Reports ReportSnapshots
 	// Sections reads the full text of a result, so a person can grade it with all the context. nil if the
@@ -77,11 +79,15 @@ var validCandidateStatus = map[string]bool{"candidate": true, "approved": true, 
 // relevancePage is the data for the full page.
 type relevancePage struct {
 	pageData
-	Query      string
-	Notice     string
-	Enabled    bool
-	Rows       []judgmentRow
-	Candidates []assistant.Stored // the suggested queries on this page
+	Query    string
+	Language string // limits the search to one language; "" is every language
+	// ListLanguage limits the suggested queries shown to one language; "" is every language.
+	ListLanguage string
+	Languages    []string // the languages to choose from
+	Notice       string
+	Enabled      bool
+	Rows         []judgmentRow
+	Candidates   []assistant.Stored // the suggested queries on this page
 	// CandidatePager links to the other pages of suggested queries.
 	CandidatePager pager
 	CanSuggest     bool
@@ -169,7 +175,13 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 			Title: "Relevance", CSRFToken: sess.CSRFToken, Username: sess.Username,
 			Initial: initial(sess.Username), Active: "relevance",
 		},
-		Query: strings.TrimSpace(c.Query("q")),
+		Query:    strings.TrimSpace(c.Query("q")),
+		Language: languageParam(c.Query("language")),
+	}
+	if h.Languages != nil {
+		if langs, err := h.Languages.Languages(c.Request.Context()); err == nil {
+			data.Languages = langs
+		}
 	}
 
 	switch {
@@ -189,11 +201,23 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 			if err != nil {
 				logger.Default.With("error", err.Error()).Error("could not list candidate queries")
 			}
+			cands = pendingFirst(cands)
 			data.IsCandidate, data.Evaluated, data.NextQuery = candidateFocus(cands, data.Query)
-			data.Candidates, data.CandidatePager = paginate(cands, data.Query, c.Query("page"))
+			// The language filter only narrows the list shown; the current query is always found in full.
+			data.ListLanguage = languageParam(c.Query("qlang"))
+			shown := cands
+			if data.ListLanguage != "" {
+				shown = nil
+				for _, c := range cands {
+					if c.Language == data.ListLanguage {
+						shown = append(shown, c)
+					}
+				}
+			}
+			data.Candidates, data.CandidatePager = paginate(shown, data.Query, data.Language, data.ListLanguage, c.Query("page"))
 		}
 		if data.Query != "" && len(data.Query) <= maxQueryLength {
-			rows, err := h.results(c.Request.Context(), data.Query)
+			rows, err := h.results(c.Request.Context(), data.Query, data.Language)
 			if err != nil {
 				logger.Default.With("error", err.Error()).Error("search for judging failed")
 				data.Notice = "Storage did not respond to the search."
@@ -367,12 +391,12 @@ func (h *RelevanceHandler) Report(c *gin.Context) {
 // results gathers the first results of the lexical and of the hybrid search, without repeating chunks,
 // and joins each one with the grade it already has. The order is by chunk id, not by score or by mode,
 // so that whoever judges does not see where each result comes from.
-func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow, error) {
-	lexico, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK})
+func (h *RelevanceHandler) results(ctx context.Context, q, language string) ([]judgmentRow, error) {
+	lexico, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK, Language: language})
 	if err != nil {
 		return nil, err
 	}
-	hibrido, err := h.Searcher.HybridSearch(ctx, search.Query{Text: q, Limit: relevanceK})
+	hibrido, err := h.Searcher.HybridSearch(ctx, search.Query{Text: q, Limit: relevanceK, Language: language})
 	if err != nil {
 		return nil, err
 	}
@@ -661,11 +685,47 @@ func candidateFocus(cands []assistant.Stored, query string) (isCandidate, evalua
 // evaluateView is what the evaluate controls need to show for a query.
 type evaluateView struct {
 	Query       string
+	Language    string
 	IsCandidate bool
 	Evaluated   bool
 	AllGraded   bool
 	Pending     []pendingItem
 	NextQuery   string
+}
+
+// languageParam keeps a language code from the address if it is a plain code such as "es"; anything else
+// means every language.
+func languageParam(raw string) string {
+	lang := strings.ToLower(strings.TrimSpace(raw))
+	if len(lang) < 2 || len(lang) > 3 {
+		return ""
+	}
+	for _, r := range lang {
+		if r < 'a' || r > 'z' {
+			return ""
+		}
+	}
+	return lang
+}
+
+// pendingFirst orders the suggested queries so the ones still to act on come first: to approve, then to
+// evaluate, then the evaluated ones, and rejected ones last. Within each group the order is kept.
+func pendingFirst(cands []assistant.Stored) []assistant.Stored {
+	rank := func(c assistant.Stored) int {
+		switch {
+		case c.Status == "rejected":
+			return 3
+		case c.Evaluated:
+			return 2
+		case c.Status == "candidate":
+			return 0
+		default:
+			return 1
+		}
+	}
+	out := append([]assistant.Stored(nil), cands...)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
 }
 
 // candidatesPerPage is how many suggested queries a page shows.
@@ -686,7 +746,7 @@ type pageLink struct {
 
 // paginate returns the items of the requested page, and the links to the others. A missing or invalid page
 // number shows the first page; a page past the end shows the last one.
-func paginate(items []assistant.Stored, query, page string) ([]assistant.Stored, pager) {
+func paginate(items []assistant.Stored, query, language, listLanguage, page string) ([]assistant.Stored, pager) {
 	pages := (len(items) + candidatesPerPage - 1) / candidatesPerPage
 	if pages <= 1 {
 		return items, pager{}
@@ -703,22 +763,28 @@ func paginate(items []assistant.Stored, query, page string) ([]assistant.Stored,
 
 	p := pager{}
 	if current > 1 {
-		p.Prev = pageURL(query, current-1)
+		p.Prev = pageURL(query, language, listLanguage, current-1)
 	}
 	if current < pages {
-		p.Next = pageURL(query, current+1)
+		p.Next = pageURL(query, language, listLanguage, current+1)
 	}
 	for n := 1; n <= pages; n++ {
-		p.Links = append(p.Links, pageLink{Number: n, URL: pageURL(query, n), Current: n == current})
+		p.Links = append(p.Links, pageLink{Number: n, URL: pageURL(query, language, listLanguage, n), Current: n == current})
 	}
 	return items[start:end], p
 }
 
 // pageURL is the address of one page of the suggested queries, keeping the query being judged.
-func pageURL(query string, n int) string {
+func pageURL(query, language, listLanguage string, n int) string {
 	v := url.Values{}
 	if query != "" {
 		v.Set("q", query)
+	}
+	if language != "" {
+		v.Set("language", language)
+	}
+	if listLanguage != "" {
+		v.Set("qlang", listLanguage)
 	}
 	v.Set("page", strconv.Itoa(n))
 	return "/admin/relevance?" + v.Encode()
@@ -744,8 +810,8 @@ func pendingOf(rows []judgmentRow) []pendingItem {
 
 // evaluateState reads whether the query is a suggested one, whether it is closed, whether every result has a
 // person's grade, and which query comes next.
-func (h *RelevanceHandler) evaluateState(ctx context.Context, query string) (evaluateView, error) {
-	v := evaluateView{Query: query}
+func (h *RelevanceHandler) evaluateState(ctx context.Context, query, language string) (evaluateView, error) {
+	v := evaluateView{Query: query, Language: language}
 	if h.Candidates == nil || query == "" {
 		return v, nil
 	}
@@ -757,7 +823,7 @@ func (h *RelevanceHandler) evaluateState(ctx context.Context, query string) (eva
 	if !v.IsCandidate {
 		return v, nil
 	}
-	rows, err := h.results(ctx, query)
+	rows, err := h.results(ctx, query, language)
 	if err != nil {
 		return v, err
 	}
@@ -780,7 +846,7 @@ func (h *RelevanceHandler) EvaluateControls(c *gin.Context) {
 		c.String(http.StatusBadRequest, "Invalid query.")
 		return
 	}
-	v, err := h.evaluateState(c.Request.Context(), query)
+	v, err := h.evaluateState(c.Request.Context(), query, languageParam(c.Query("language")))
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("could not read the state of the query")
 		c.String(http.StatusInternalServerError, "Could not read the query.")
