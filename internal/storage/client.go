@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -186,6 +187,33 @@ func (c *Client) Rerank(ctx context.Context, query string, ids, texts []string) 
 		scores[s.ID] = s.Score
 	}
 	return scores, nil
+}
+
+// Section returns the text of one section (a chunk) of a document, with its heading. found is false if the
+// document or the section does not exist.
+func (c *Client) Section(ctx context.Context, documentID, chunkID string) (text string, found bool, err error) {
+	var out struct {
+		Chunks []struct {
+			ID      string `json:"id"`
+			Heading string `json:"heading"`
+			Text    string `json:"text"`
+		} `json:"chunks"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/documents/"+url.PathEscape(documentID)+"/chunks", nil, &out); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	for _, ch := range out.Chunks {
+		if ch.ID == chunkID {
+			if ch.Heading != "" {
+				return ch.Heading + "\n\n" + ch.Text, true, nil
+			}
+			return ch.Text, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // LexicalSearch queries the service's text index. Empty filters are not sent.

@@ -97,6 +97,10 @@ func main() {
 		logger.Default.Error("invalid assistant configuration: ", err)
 		os.Exit(1)
 	}
+	var sections handlers.SectionReader // nil: the storage is not configured
+	if storageClient != nil {
+		sections = storageClient
+	}
 	var grades handlers.GradeSuggester // nil: the assistant is not configured
 	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
 		grades = &assistant.GradeService{
@@ -134,6 +138,7 @@ func main() {
 		Search:       searcher,
 		Judgments:    judgments,
 		Candidates:   candidates,
+		Sections:     sections,
 		Suggest:      suggest,
 		Grades:       grades,
 		Policy:       policy,

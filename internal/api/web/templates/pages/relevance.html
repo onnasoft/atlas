@@ -34,27 +34,7 @@
         <section class="mt-8" aria-labelledby="results-title">
           <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="results-title" class="text-sm font-medium text-slate-700">Results for “{{.Query}}”</h2>
-          {{if .IsCandidate}}
-          <div class="flex flex-wrap items-center gap-2">
-            {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
-            {{if or .Evaluated .AllGraded}}
-            <form hx-post="/admin/relevance/candidate/evaluate" class="inline">
-              <input type="hidden" name="query" value="{{.Query}}">
-              <input type="hidden" name="evaluated" value="{{if .Evaluated}}0{{else}}1{{end}}">
-              {{if .Evaluated}}
-              <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Reopen</button>
-              {{else}}
-              <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-50">Mark as evaluated</button>
-              {{end}}
-            </form>
-            {{else}}
-            <span class="text-xs text-slate-500">Grade every result to mark this query as evaluated.</span>
-            {{end}}
-            {{if and .Evaluated .NextQuery}}
-            <a href="/admin/relevance?q={{urlquery .NextQuery}}" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">Take next query: {{.NextQuery}}</a>
-            {{end}}
-          </div>
-          {{end}}
+          {{template "relevance_evaluate" .}}
           </div>
           {{if .QueryExpert}}
           <p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">This query concerns sensitive content (“{{.QueryExpertTerm}}”). The assistant does not suggest grades for it: a person must grade each result.</p>

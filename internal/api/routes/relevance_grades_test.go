@@ -286,3 +286,54 @@ func TestGradedResultsMoveDownAndEvaluateNeedsEveryGrade(t *testing.T) {
 		t.Error("once every result is graded, the page must offer to mark the query as evaluated")
 	}
 }
+
+func TestEvaluateControlsAppearAfterTheLastGrade(t *testing.T) {
+	cands := &fakeCandidates{items: []assistant.Stored{{Candidate: assistant.Candidate{Query: "cache"}, Status: "candidate"}}}
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 1}}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Candidates: cands, Grades: &fakeGrades{}})
+	cookie, csrf := adminSession(t, r)
+
+	page := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	if strings.Contains(page, ">candidate</span>") {
+		t.Error("the candidate status must not be shown")
+	}
+
+	form := url.Values{"query": {"cache"}, "chunk_id": {"c2"}, "document_id": {"d2"}, "url": {"https://a.org/price"}, "grade": {"2"}}
+	rec := send(r, http.MethodPost, "/admin/relevance/judgment", form, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Header().Get("HX-Trigger") != "relevance-changed" {
+		t.Errorf("a judgment must notify the page, got %q", rec.Header().Get("HX-Trigger"))
+	}
+
+	controls := send(r, http.MethodGet, "/admin/relevance/evaluate-controls?q=cache", nil, nil, cookie).Body.String()
+	if !strings.Contains(controls, "Mark as evaluated") {
+		t.Errorf("after the last grade the controls must offer to mark the query as evaluated: %s", controls)
+	}
+}
+
+// fakeSections returns the text of the sections it knows.
+type fakeSections map[string]string
+
+func (f fakeSections) Section(_ context.Context, documentID, chunkID string) (string, bool, error) {
+	text, ok := f[documentID+"/"+chunkID]
+	return text, ok, nil
+}
+
+func TestSectionShowsTheFullTextOrAnError(t *testing.T) {
+	sections := fakeSections{"d1/c1": "Full text of the section <script>x</script>"}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}, Sections: sections})
+	cookie, _ := adminSession(t, r)
+
+	rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=d1&chunk_id=c1", nil, nil, cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Full text of the section") {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "<script>") {
+		t.Error("the section text must be escaped, not rendered as HTML")
+	}
+	if rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=d1&chunk_id=missing", nil, nil, cookie); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown section: status %d, want 404", rec.Code)
+	}
+	if rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=&chunk_id=c1", nil, nil, cookie); rec.Code != http.StatusBadRequest {
+		t.Errorf("missing document: status %d, want 400", rec.Code)
+	}
+}

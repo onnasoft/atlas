@@ -7,13 +7,19 @@
       {{if .Heading}}<p class="mt-1 text-xs text-slate-500">{{.Heading}}</p>{{end}}
     </div>
   </div>
-  <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
+  <div id="snippet-{{.ChunkID}}" class="mt-2 min-h-20 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">
+    <p class="line-clamp-4">{{.Snippet}}</p>
+  </div>
+  <button type="button" hx-get="/admin/relevance/section?document_id={{urlquery .DocumentID}}&chunk_id={{urlquery .ChunkID}}"
+          hx-target="#snippet-{{.ChunkID}}" hx-swap="innerHTML"
+          class="mt-1 self-start text-xs font-medium text-sky-700 hover:underline">Show full section</button>
   {{template "relevance_block" .}}
 </li>
 {{end}}
 
 {{define "relevance_block"}}
 <div id="row-{{.ChunkID}}" data-judged="{{if ge .Grade 0}}1{{else}}0{{end}}" class="mt-3">
+  <div class="min-h-28">
   {{if .ExpertOnly}}
   <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
   {{else if and (ge .SuggestedGrade 0) (lt .Grade 0)}}
@@ -35,6 +41,7 @@
     </form>
   </div>
   {{end}}
+  </div>
   <form id="juez-{{.ChunkID}}" hx-post="/admin/relevance/judgment" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML"
         class="mt-3 flex flex-wrap items-center gap-2">
     <input type="hidden" name="query" value="{{.Query}}">
@@ -115,7 +122,7 @@
     </div>
     <div class="flex shrink-0 items-center gap-2">
       {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
-      <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{if eq .Status "approved"}}bg-emerald-100 text-emerald-800{{else if eq .Status "rejected"}}bg-slate-200 text-slate-600{{else}}bg-amber-100 text-amber-800{{end}}">{{.Status}}</span>
+      {{if ne .Status "candidate"}}<span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{if eq .Status "approved"}}bg-emerald-100 text-emerald-800{{else}}bg-slate-200 text-slate-600{{end}}">{{.Status}}</span>{{end}}
     </div>
   </div>
   <div class="mt-3 flex flex-wrap gap-2">
@@ -160,4 +167,32 @@
   <p class="order-last basis-full text-sm {{if .Failed}}text-red-700{{else}}text-emerald-700{{end}}" role="status">{{.Message}}</p>
   {{end}}
 </div>
+{{end}}
+
+{{define "relevance_evaluate"}}
+<div id="evaluate-controls" class="flex flex-wrap items-center gap-2"{{if .IsCandidate}} hx-get="/admin/relevance/evaluate-controls?q={{urlquery .Query}}" hx-trigger="relevance-changed from:body" hx-swap="outerHTML"{{end}}>
+  {{if .IsCandidate}}
+  {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
+  {{if or .Evaluated .AllGraded}}
+  <form hx-post="/admin/relevance/candidate/evaluate" class="inline">
+    <input type="hidden" name="query" value="{{.Query}}">
+    <input type="hidden" name="evaluated" value="{{if .Evaluated}}0{{else}}1{{end}}">
+    {{if .Evaluated}}
+    <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Reopen</button>
+    {{else}}
+    <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-50">Mark as evaluated</button>
+    {{end}}
+  </form>
+  {{else}}
+  <span class="text-xs text-slate-500">Grade every result to mark this query as evaluated.</span>
+  {{end}}
+  {{if and .Evaluated .NextQuery}}
+  <a href="/admin/relevance?q={{urlquery .NextQuery}}" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">Take next query: {{.NextQuery}}</a>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "relevance_section"}}
+<div class="max-h-56 overflow-y-auto whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">{{.}}</div>
 {{end}}

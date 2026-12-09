@@ -38,6 +38,9 @@ type RelevanceHandler struct {
 	SuggestQueries func(ctx context.Context) (assistant.Result, error)
 	// Grades suggests grades for a query's results. nil if it is not configured.
 	Grades GradeSuggester
+	// Sections reads the full text of a result, so a person can grade it with all the context. nil if the
+	// storage is not configured.
+	Sections SectionReader
 	// Jobs runs the slow actions in the background. Policy decides what needs expert review.
 	Jobs   *jobs.Runner
 	Policy *assistant.Policy
@@ -49,6 +52,11 @@ type GradeSuggester interface {
 	Suggestions(ctx context.Context, query string) (map[string]assistant.Suggestion, error)
 	Reject(ctx context.Context, query, chunkID string) error
 	Reset(ctx context.Context, query string) error
+}
+
+// SectionReader returns the full text of a result's section. found is false if it does not exist.
+type SectionReader interface {
+	Section(ctx context.Context, documentID, chunkID string) (text string, found bool, err error)
 }
 
 // CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
@@ -210,6 +218,7 @@ func (h *RelevanceHandler) Judge(c *gin.Context) {
 		return
 	}
 
+	c.Header("HX-Trigger", "relevance-changed")
 	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, actual))
 }
 
@@ -267,6 +276,7 @@ func (h *RelevanceHandler) AcceptSuggestion(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Could not save the judgment.")
 		return
 	}
+	c.Header("HX-Trigger", "relevance-changed")
 	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, s.Grade))
 }
 
@@ -285,6 +295,7 @@ func (h *RelevanceHandler) RejectSuggestion(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Could not reject the suggestion.")
 		return
 	}
+	c.Header("HX-Trigger", "relevance-changed")
 	renderPartialHTML(c, "relevance", "relevance_block", blockRow(j, -1))
 }
 
@@ -501,6 +512,31 @@ func (h *RelevanceHandler) Suggest(c *gin.Context) {
 		})
 }
 
+// Section shows the full text of a result's section, so a person can judge it with all the context.
+func (h *RelevanceHandler) Section(c *gin.Context) {
+	if h.Sections == nil {
+		c.String(http.StatusServiceUnavailable, msgRelevanceNoSearch)
+		return
+	}
+	docID := strings.TrimSpace(c.Query("document_id"))
+	chunkID := strings.TrimSpace(c.Query("chunk_id"))
+	if docID == "" || chunkID == "" || len(docID) > 128 || len(chunkID) > 128 {
+		c.String(http.StatusBadRequest, "Invalid section.")
+		return
+	}
+	text, found, err := h.Sections.Section(c.Request.Context(), docID, chunkID)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("could not read the section")
+		c.String(http.StatusBadGateway, "Could not load the section.")
+		return
+	}
+	if !found {
+		c.String(http.StatusNotFound, "The section no longer exists.")
+		return
+	}
+	renderPartialHTML(c, "relevance", "relevance_section", text)
+}
+
 // ResetGrades deletes every human grade and every AI suggestion for a query, so the assistant can grade it
 // again. The page asks for confirmation before it sends the request.
 func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
@@ -548,6 +584,61 @@ func candidateFocus(cands []assistant.Stored, query string) (isCandidate, evalua
 		}
 	}
 	return true, cands[idx].Evaluated, ""
+}
+
+// evaluateView is what the evaluate controls need to show for a query.
+type evaluateView struct {
+	Query       string
+	IsCandidate bool
+	Evaluated   bool
+	AllGraded   bool
+	NextQuery   string
+}
+
+// evaluateState reads whether the query is a suggested one, whether it is closed, whether every result has a
+// person's grade, and which query comes next.
+func (h *RelevanceHandler) evaluateState(ctx context.Context, query string) (evaluateView, error) {
+	v := evaluateView{Query: query}
+	if h.Candidates == nil || query == "" {
+		return v, nil
+	}
+	cands, err := h.Candidates.List(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.IsCandidate, v.Evaluated, v.NextQuery = candidateFocus(cands, query)
+	if !v.IsCandidate {
+		return v, nil
+	}
+	rows, err := h.results(ctx, query)
+	if err != nil {
+		return v, err
+	}
+	graded := 0
+	for _, r := range rows {
+		if r.Grade >= 0 {
+			graded++
+		}
+	}
+	v.AllGraded = len(rows) > 0 && graded == len(rows)
+	return v, nil
+}
+
+// EvaluateControls renders the evaluate controls of a query again. The page asks for it after a result is
+// graded, so "Mark as evaluated" appears as soon as the last result has a grade, without reloading the page.
+func (h *RelevanceHandler) EvaluateControls(c *gin.Context) {
+	query := strings.TrimSpace(c.Query("q"))
+	if query == "" || len(query) > maxQueryLength {
+		c.String(http.StatusBadRequest, "Invalid query.")
+		return
+	}
+	v, err := h.evaluateState(c.Request.Context(), query)
+	if err != nil {
+		logger.Default.With("error", err.Error()).Error("could not read the state of the query")
+		c.String(http.StatusInternalServerError, "Could not read the query.")
+		return
+	}
+	renderPartialHTML(c, "relevance", "relevance_evaluate", v)
 }
 
 // Evaluate closes a suggested query, or reopens it. It leaves the query's status alone, so an approved query
