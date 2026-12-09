@@ -39,6 +39,12 @@ func (j *Judgments) Clear(ctx context.Context, query, chunkID string) error {
 	return err
 }
 
+// ClearQuery removes every judgment of a query.
+func (j *Judgments) ClearQuery(ctx context.Context, query string) error {
+	_, err := j.pool.Exec(ctx, `DELETE FROM relevance_judgments WHERE query = $1`, query)
+	return err
+}
+
 // ForQuery returns the grades of a query by chunk id.
 func (j *Judgments) ForQuery(ctx context.Context, query string) (map[string]relevance.Grade, error) {
 	rows, err := j.pool.Query(ctx,

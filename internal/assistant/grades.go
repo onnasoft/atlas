@@ -43,6 +43,7 @@ type SuggestionStore interface {
 	SaveSuggestions(ctx context.Context, query, model string, sugg []Suggestion) error
 	Suggestions(ctx context.Context, query string) (map[string]Suggestion, error)
 	Reject(ctx context.Context, query, chunkID string) error
+	ClearQuery(ctx context.Context, query string) error
 }
 
 // JudgedLookup returns the grades people have already written for a query.
@@ -127,6 +128,11 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 	}
 	sum.Suggested = len(verdicts)
 	return sum, nil
+}
+
+// Reset removes every suggestion for a query, so the assistant can grade it again.
+func (g *GradeService) Reset(ctx context.Context, query string) error {
+	return g.Store.ClearQuery(ctx, query)
 }
 
 // Reject hides the assistant's suggestion for a result and stops it from being proposed again.

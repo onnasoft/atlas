@@ -14,6 +14,7 @@ import (
 
 	"github.com/onnasoft/atlas/internal/api/routes"
 	"github.com/onnasoft/atlas/internal/assistant"
+	"github.com/onnasoft/atlas/internal/relevance"
 	"github.com/onnasoft/atlas/internal/search"
 )
 
@@ -44,6 +45,11 @@ func (f *fakeGrades) SuggestGrades(context.Context, string) (assistant.GradeSumm
 
 func (f *fakeGrades) Suggestions(context.Context, string) (map[string]assistant.Suggestion, error) {
 	return f.saved, nil
+}
+
+func (f *fakeGrades) Reset(context.Context, string) error {
+	f.saved = nil
+	return nil
 }
 
 func (f *fakeGrades) Reject(_ context.Context, _, chunkID string) error {
@@ -123,6 +129,10 @@ func (failingGrades) SuggestGrades(context.Context, string) (assistant.GradeSumm
 
 func (failingGrades) Suggestions(context.Context, string) (map[string]assistant.Suggestion, error) {
 	return nil, nil
+}
+
+func (failingGrades) Reset(context.Context, string) error {
+	return errors.New("provider down")
 }
 
 func (failingGrades) Reject(context.Context, string, string) error {
@@ -206,5 +216,52 @@ func waitJob(t *testing.T, r *gin.Engine, cookie *http.Cookie, path string) *htt
 			return rec
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestResetGradesNeedsCSRFAndClearsOnlyThatQuery(t *testing.T) {
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{
+		"cache": {"c1": 2}, "other": {"x": 1},
+	}}
+	grades := &fakeGrades{saved: map[string]assistant.Suggestion{"c1": {ChunkID: "c1", Grade: 2}}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Grades: grades})
+	cookie, csrf := adminSession(t, r)
+	form := url.Values{"query": {"cache"}}
+
+	if rec := send(r, http.MethodPost, "/admin/relevance/grades/reset", form, nil, cookie); rec.Code != http.StatusForbidden {
+		t.Errorf("without CSRF: status %d, want 403", rec.Code)
+	}
+	if _, ok := judgments.grades["cache"]; !ok {
+		t.Fatal("a request without CSRF must not delete anything")
+	}
+
+	rec := send(r, http.MethodPost, "/admin/relevance/grades/reset", form, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Refresh") != "true" {
+		t.Errorf("status %d, refresh %q", rec.Code, rec.Header().Get("HX-Refresh"))
+	}
+	if _, ok := judgments.grades["cache"]; ok {
+		t.Error("the query's human grades must be deleted")
+	}
+	if _, ok := judgments.grades["other"]; !ok {
+		t.Error("other queries must keep their grades")
+	}
+	if len(grades.saved) != 0 {
+		t.Error("the query's AI suggestions must be deleted")
+	}
+}
+
+func TestSuggestGradesIsDisabledWhileHumanGradesExist(t *testing.T) {
+	judgments := &fakeJudgments{grades: map[string]map[string]relevance.Grade{"cache": {"c1": 2}}}
+	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: judgments, Grades: &fakeGrades{}})
+	cookie, _ := adminSession(t, r)
+	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	if !strings.Contains(body, "Reset grades first") || !strings.Contains(body, "disabled") {
+		t.Errorf("Suggest grades must be disabled until the grades are reset: %s", body)
+	}
+	if !strings.Contains(body, "/admin/relevance/grades/reset") || !strings.Contains(body, "Delete grades") {
+		t.Error("the reset button and its confirmation dialog must be shown")
+	}
+	if strings.Contains(body, "hx-confirm") {
+		t.Error("the confirmation must be the page's own dialog, not the browser's")
 	}
 }

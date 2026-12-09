@@ -51,6 +51,13 @@ func (a *fakeJudgments) Set(_ context.Context, j relevance.Judgment) error {
 	return nil
 }
 
+func (a *fakeJudgments) ClearQuery(_ context.Context, query string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.grades, query)
+	return nil
+}
+
 func (a *fakeJudgments) Clear(_ context.Context, query, chunkID string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

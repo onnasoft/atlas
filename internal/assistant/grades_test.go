@@ -62,6 +62,11 @@ func (m *memorySuggestions) Suggestions(context.Context, string) (map[string]Sug
 	return m.saved, nil
 }
 
+func (m *memorySuggestions) ClearQuery(context.Context, string) error {
+	m.saved = nil
+	return nil
+}
+
 func (m *memorySuggestions) Reject(_ context.Context, _, chunkID string) error {
 	if s, ok := m.saved[chunkID]; ok {
 		s.Rejected = true

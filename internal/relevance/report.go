@@ -26,6 +26,8 @@ type Judgment struct {
 type Store interface {
 	Set(ctx context.Context, j Judgment) error
 	Clear(ctx context.Context, query, chunkID string) error
+	// ClearQuery removes every judgment of a query.
+	ClearQuery(ctx context.Context, query string) error
 	// ForQuery returns the grade of each judged chunk for the query, by chunk id.
 	ForQuery(ctx context.Context, query string) (map[string]Grade, error)
 	// Queries returns the queries that have at least one judgment, sorted.

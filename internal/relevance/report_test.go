@@ -46,6 +46,11 @@ func paginaDe(ids []string) search.Page {
 // memoryStore keeps the judgments in a map.
 type memoryStore map[string]map[string]Grade
 
+func (m memoryStore) ClearQuery(_ context.Context, query string) error {
+	delete(m, query)
+	return nil
+}
+
 func (a memoryStore) Set(_ context.Context, j Judgment) error {
 	if a[j.Query] == nil {
 		a[j.Query] = map[string]Grade{}

@@ -43,6 +43,12 @@ func (s *Suggestions) SaveSuggestions(ctx context.Context, query, model string, 
 	return tx.Commit(ctx)
 }
 
+// ClearQuery removes every suggestion of a query, rejected ones included.
+func (s *Suggestions) ClearQuery(ctx context.Context, query string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM ai_suggestions WHERE query = $1`, query)
+	return err
+}
+
 // Reject marks the suggestion for a result as rejected. A later SaveSuggestions keeps the mark.
 func (s *Suggestions) Reject(ctx context.Context, query, chunkID string) error {
 	_, err := s.pool.Exec(ctx,

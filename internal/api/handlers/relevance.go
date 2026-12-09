@@ -48,6 +48,7 @@ type GradeSuggester interface {
 	SuggestGrades(ctx context.Context, query string) (assistant.GradeSummary, error)
 	Suggestions(ctx context.Context, query string) (map[string]assistant.Suggestion, error)
 	Reject(ctx context.Context, query, chunkID string) error
+	Reset(ctx context.Context, query string) error
 }
 
 // CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
@@ -70,8 +71,11 @@ type relevancePage struct {
 	CanSuggest bool
 	// CanSuggestGrades enables the button that asks the assistant for grades on this query's results.
 	CanSuggestGrades bool
-	CandidatesJob    jobView
-	GradesJob        jobView
+	// HumanGrades counts the results a person has graded for this query. Suggest grades is disabled while
+	// it is not zero: Reset grades must come first.
+	HumanGrades   int
+	CandidatesJob jobView
+	GradesJob     jobView
 	// QueryExpert is set when the query itself is sensitive: no grades are suggested for it.
 	QueryExpert     bool
 	QueryExpertTerm string
@@ -155,6 +159,11 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 				data.Notice = "Storage did not respond to the search."
 			}
 			data.Rows = rows
+			for _, r := range rows {
+				if r.Grade >= 0 {
+					data.HumanGrades++
+				}
+			}
 		}
 	}
 	renderHTML(c, http.StatusOK, "relevance", data)
@@ -478,6 +487,33 @@ func (h *RelevanceHandler) Suggest(c *gin.Context) {
 			}
 			return fmt.Sprintf("Added %d new query(ies); %d proposed in total.", res.Added, len(res.Candidates)), nil
 		})
+}
+
+// ResetGrades deletes every human grade and every AI suggestion for a query, so the assistant can grade it
+// again. The page asks for confirmation before it sends the request.
+func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
+	if h.Store == nil || h.Grades == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	query := strings.TrimSpace(c.PostForm("query"))
+	if query == "" || len(query) > maxQueryLength {
+		c.String(http.StatusBadRequest, "Invalid query.")
+		return
+	}
+	ctx := c.Request.Context()
+	if err := h.Store.ClearQuery(ctx, query); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not clear relevance judgments")
+		c.String(http.StatusInternalServerError, "Could not reset the human grades.")
+		return
+	}
+	if err := h.Grades.Reset(ctx, query); err != nil {
+		logger.Default.With("error", err.Error()).Error("could not clear suggestions")
+		c.String(http.StatusInternalServerError, "Could not reset the suggestions.")
+		return
+	}
+	c.Header("HX-Refresh", "true")
+	c.String(http.StatusOK, "")
 }
 
 // SuggestGrades starts the grade suggestions for a query in the background.
