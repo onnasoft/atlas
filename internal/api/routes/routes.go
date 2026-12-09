@@ -13,6 +13,7 @@ import (
 	"github.com/onnasoft/atlas/internal/auth"
 	"github.com/onnasoft/atlas/internal/config"
 	"github.com/onnasoft/atlas/internal/crawler"
+	"github.com/onnasoft/atlas/internal/jobs"
 	"github.com/onnasoft/atlas/internal/mcp"
 	"github.com/onnasoft/atlas/internal/relevance"
 )
@@ -26,14 +27,15 @@ type Deps struct {
 	Judgments    relevance.Store                                     // nil if there is no database
 	Candidates   handlers.CandidateReviewer                          // nil if there is no database
 	Suggest      func(ctx context.Context) (assistant.Result, error) // nil if the assistant is not configured
-	Grades       handlers.GradeSuggester                             // nil if the assistant is not configured
-	Fetcher      *crawler.Fetcher                                    // downloads robots.txt for the indexing screen
-	UserAgent    string                                              // the same one the crawler uses
-	HostCheck    func(context.Context, string) error                 // nil: public hosts only (crawler.CheckPublicHost)
-	DocIndex     handlers.DocumentIndex                              // nil if there is no database
-	DocReader    handlers.DocumentReader                             // nil if storage is not configured
-	Settings     []config.Section                                    // effective configuration for the settings screen
-	MCPToken     string                                              // empty: /mcp is not mounted
+	Grades       handlers.GradeSuggester
+	Policy       *assistant.Policy                   // what needs expert review; nil is the standard policy                             // nil if the assistant is not configured
+	Fetcher      *crawler.Fetcher                    // downloads robots.txt for the indexing screen
+	UserAgent    string                              // the same one the crawler uses
+	HostCheck    func(context.Context, string) error // nil: public hosts only (crawler.CheckPublicHost)
+	DocIndex     handlers.DocumentIndex              // nil if there is no database
+	DocReader    handlers.DocumentReader             // nil if storage is not configured
+	Settings     []config.Section                    // effective configuration for the settings screen
+	MCPToken     string                              // empty: /mcp is not mounted
 }
 
 // Register configures the middleware and all the API and panel routes.
@@ -98,12 +100,13 @@ func Register(r *gin.Engine, d Deps) {
 	admin.POST("/indexing/start", ix.Start)
 	admin.GET("/indexing/progress", ix.Progress)
 
-	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest, Grades: d.Grades}
+	rel := &handlers.RelevanceHandler{Searcher: d.Search, Store: d.Judgments, Candidates: d.Candidates, SuggestQueries: d.Suggest, Grades: d.Grades, Policy: d.Policy, Jobs: jobs.New()}
 	admin.GET("/relevance", rel.Page)
 	admin.POST("/relevance/judgment", rel.Judge)
 	admin.POST("/relevance/candidate", rel.Review)
 	admin.POST("/relevance/suggest", rel.Suggest)
 	admin.POST("/relevance/grades", rel.SuggestGrades)
+	admin.GET("/relevance/jobs/:name", rel.JobStatus)
 	admin.GET("/relevance/report", rel.Report)
 
 	// Search returns crawled content and requires the same session as the rest of the panel.

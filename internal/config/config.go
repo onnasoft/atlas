@@ -92,11 +92,13 @@ type file struct {
 		URL string `yaml:"url"`
 	} `yaml:"database"`
 	Assistant struct {
-		URL        string `yaml:"url"`
-		APIKey     string `yaml:"api_key"`
-		Model      string `yaml:"model"`
-		SampleSize int    `yaml:"sample_size"`
-		Queries    int    `yaml:"queries"`
+		URL            string   `yaml:"url"`
+		APIKey         string   `yaml:"api_key"`
+		Model          string   `yaml:"model"`
+		SampleSize     int      `yaml:"sample_size"`
+		Queries        int      `yaml:"queries"`
+		Review         string   `yaml:"review"`
+		SensitiveTerms []string `yaml:"sensitive_terms"`
 	} `yaml:"assistant"`
 }
 
@@ -170,11 +172,16 @@ func (f file) toConfig() (Config, error) {
 		DatabaseURL:  strings.TrimSpace(f.Database.URL),
 	}
 	cfg.Assistant = AssistantConfig{
-		URL:        strings.TrimSpace(f.Assistant.URL),
-		APIKey:     strings.TrimSpace(f.Assistant.APIKey),
-		Model:      strings.TrimSpace(f.Assistant.Model),
-		SampleSize: f.Assistant.SampleSize,
-		Queries:    f.Assistant.Queries,
+		URL:            strings.TrimSpace(f.Assistant.URL),
+		APIKey:         strings.TrimSpace(f.Assistant.APIKey),
+		Model:          strings.TrimSpace(f.Assistant.Model),
+		SampleSize:     f.Assistant.SampleSize,
+		Queries:        f.Assistant.Queries,
+		Review:         strings.TrimSpace(f.Assistant.Review),
+		SensitiveTerms: f.Assistant.SensitiveTerms,
+	}
+	if cfg.Assistant.Review != "" && cfg.Assistant.Review != "standard" && cfg.Assistant.Review != "expert" {
+		return Config{}, errors.New("assistant.review must be standard or expert")
 	}
 	if a := cfg.Assistant; a.URL != "" || a.APIKey != "" || a.Model != "" {
 		if a.URL == "" || a.APIKey == "" || a.Model == "" {
@@ -302,6 +309,10 @@ type AssistantConfig struct {
 	Model      string
 	SampleSize int // documents shown to the model
 	Queries    int // queries requested per run
+	// Review is "standard" (suggest grades except for sensitive content) or "expert" (no suggestions:
+	// a person grades every result).
+	Review         string
+	SensitiveTerms []string // added to the built-in sensitive terms
 }
 
 // refPattern recognizes ${NAME} references to environment variables. Values that only contain

@@ -62,6 +62,7 @@ type GradeService struct {
 	Search    Searcher
 	Judged    JudgedLookup
 	Store     SuggestionStore
+	Policy    *Policy // nil: the standard policy
 }
 
 // perSearch is how many results each search contributes to the pool that is judged.
@@ -79,8 +80,8 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 	if query == "" {
 		return GradeSummary{}, errors.New("the query is empty")
 	}
-	if sensitive, term := Sensitive(query); sensitive {
-		return GradeSummary{QueryExpert: true, QueryReason: term}, nil
+	if sensitive, reason := g.Policy.IsSensitive(query); sensitive {
+		return GradeSummary{QueryExpert: true, QueryReason: reason}, nil
 	}
 
 	items, err := g.pool(ctx, query)
@@ -99,7 +100,7 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 			sum.Judged++
 			continue
 		}
-		if sensitive, _ := Sensitive(it.Title + " " + it.Snippet); sensitive {
+		if sensitive, _ := g.Policy.IsSensitive(it.Title + " " + it.Snippet); sensitive {
 			sum.ExpertOnly++
 			continue
 		}

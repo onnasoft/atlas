@@ -2,18 +2,19 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"html/template"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/onnasoft/atlas/internal/api/web"
 	"github.com/onnasoft/atlas/internal/assistant"
+	"github.com/onnasoft/atlas/internal/jobs"
 	"github.com/onnasoft/atlas/internal/logger"
 	"github.com/onnasoft/atlas/internal/relevance"
 	"github.com/onnasoft/atlas/internal/search"
@@ -37,6 +38,9 @@ type RelevanceHandler struct {
 	SuggestQueries func(ctx context.Context) (assistant.Result, error)
 	// Grades suggests grades for a query's results. nil if it is not configured.
 	Grades GradeSuggester
+	// Jobs runs the slow actions in the background. Policy decides what needs expert review.
+	Jobs   *jobs.Runner
+	Policy *assistant.Policy
 }
 
 // GradeSuggester suggests grades for a query and reads them back. A suggestion is never a judgment.
@@ -65,6 +69,8 @@ type relevancePage struct {
 	CanSuggest bool
 	// CanSuggestGrades enables the button that asks the assistant for grades on this query's results.
 	CanSuggestGrades bool
+	CandidatesJob    jobView
+	GradesJob        jobView
 	// QueryExpert is set when the query itself is sensitive: no grades are suggested for it.
 	QueryExpert     bool
 	QueryExpertTerm string
@@ -128,9 +134,11 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 		data.Notice = msgRelevanceNoDB
 	default:
 		data.Enabled = true
-		data.CanSuggest = h.SuggestQueries != nil
-		data.CanSuggestGrades = h.Grades != nil
-		data.QueryExpert, data.QueryExpertTerm = assistant.Sensitive(data.Query)
+		data.CanSuggest = h.SuggestQueries != nil && h.Jobs != nil
+		data.CanSuggestGrades = h.Grades != nil && h.Jobs != nil && !h.Policy.ExpertOnly()
+		data.QueryExpert, data.QueryExpertTerm = h.Policy.IsSensitive(data.Query)
+		data.CandidatesJob = h.jobView("candidates", "Generate suggestions", "/admin/relevance/suggest", "", "This can take a few minutes.")
+		data.GradesJob = h.jobView("grades", "Suggest grades", "/admin/relevance/grades", data.Query, "This can take a few minutes.")
 		if h.Candidates != nil {
 			cands, err := h.Candidates.List(c.Request.Context())
 			if err != nil {
@@ -258,7 +266,7 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 			row.SuggestedGrade, row.SuggestedReason = sug.Grade, sug.Reason
 		}
 		if grade < 0 {
-			if sensitive, _ := assistant.Sensitive(hit.Title + " " + hit.Snippet); sensitive {
+			if sensitive, _ := h.Policy.IsSensitive(hit.Title + " " + hit.Snippet); sensitive {
 				row.ExpertOnly = true
 			}
 		}
@@ -346,30 +354,55 @@ func (h *RelevanceHandler) Review(c *gin.Context) {
 	renderPartialHTML(c, "relevance", "relevance_candidate", row)
 }
 
-// Suggest runs the assistant: it samples indexed documents, asks the model for queries and saves them as
-// candidates. The reply replaces the page so the new list appears; if it fails, the reason is shown instead.
+// jobView is what the page shows for a background action: its button, its progress and its last result.
+type jobView struct {
+	Name, Label, Action, Query, Hint string
+	Running, Failed                  bool
+	Message                          string
+}
+
+// jobView reads the state of a background job. The model and storage calls can take minutes, so the
+// page shows the job instead of waiting for it.
+func (h *RelevanceHandler) jobView(name, label, action, query, hint string) jobView {
+	v := jobView{Name: name, Label: label, Action: action, Query: query, Hint: hint}
+	if h.Jobs == nil {
+		return v
+	}
+	st := h.Jobs.Status(name)
+	v.Running, v.Failed, v.Message = st.Running, st.Failed, st.Message
+	return v
+}
+
+// startJob runs an action in the background and replies with the job panel, which polls until it ends.
+func (h *RelevanceHandler) startJob(c *gin.Context, name, label, action, query, hint string,
+	run func(ctx context.Context) (string, error)) {
+	if h.Jobs == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	h.Jobs.Start(name, run)
+	renderPartialHTML(c, "relevance", "relevance_job", h.jobView(name, label, action, query, hint))
+}
+
+// Suggest starts the search for new candidate queries in the background.
 func (h *RelevanceHandler) Suggest(c *gin.Context) {
 	if h.SuggestQueries == nil {
 		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
-	defer cancel()
-	if _, err := h.SuggestQueries(ctx); err != nil {
-		logger.Default.With("error", err.Error()).Error("could not generate suggested queries")
-		msg := html.EscapeString("Could not generate suggestions: " + err.Error())
-		c.Data(http.StatusOK, "text/html; charset=utf-8",
-			[]byte(`<p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">`+msg+`</p>`))
-		return
-	}
-	c.Header("HX-Refresh", "true")
-	c.Status(http.StatusOK)
+	h.startJob(c, "candidates", "Generate suggestions", "/admin/relevance/suggest", "", "This can take a few minutes.",
+		func(ctx context.Context) (string, error) {
+			res, err := h.SuggestQueries(ctx)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Added %d new query(ies); %d proposed in total.", res.Added, len(res.Candidates)), nil
+		})
 }
 
-// SuggestGrades asks the assistant for grades on the results of a query. Its suggestions appear marked on
-// the page; nothing is counted until a person grades the result. The reply refreshes the page.
+// SuggestGrades starts the grade suggestions for a query in the background.
 func (h *RelevanceHandler) SuggestGrades(c *gin.Context) {
-	if h.Grades == nil {
+	if h.Grades == nil || h.Policy.ExpertOnly() {
 		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
 		return
 	}
@@ -378,15 +411,42 @@ func (h *RelevanceHandler) SuggestGrades(c *gin.Context) {
 		c.String(http.StatusBadRequest, "Invalid query.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
-	defer cancel()
-	if _, err := h.Grades.SuggestGrades(ctx, query); err != nil {
-		logger.Default.With("error", err.Error()).Error("could not suggest grades")
-		msg := html.EscapeString("Could not suggest grades: " + err.Error())
-		c.Data(http.StatusOK, "text/html; charset=utf-8",
-			[]byte(`<p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800">`+msg+`</p>`))
+	h.startJob(c, "grades", "Suggest grades", "/admin/relevance/grades", query, "This can take a few minutes.",
+		func(ctx context.Context) (string, error) {
+			sum, err := h.Grades.SuggestGrades(ctx, query)
+			if err != nil {
+				return "", err
+			}
+			switch {
+			case sum.QueryExpert:
+				return "This query needs expert review: no suggestions were made.", nil
+			case sum.Suggested == 0 && sum.ExpertOnly == 0:
+				return "Every result is already graded by a person; nothing to suggest.", nil
+			}
+			return fmt.Sprintf("%d suggestion(s) added. %d result(s) need expert review.", sum.Suggested, sum.ExpertOnly), nil
+		})
+}
+
+// JobStatus reports the state of a background job to its panel. When the job has just finished, the page
+// refreshes once so the results appear.
+func (h *RelevanceHandler) JobStatus(c *gin.Context) {
+	name := c.Param("name")
+	if name != "candidates" && name != "grades" {
+		c.String(http.StatusNotFound, "Unknown job.")
 		return
 	}
-	c.Header("HX-Refresh", "true")
-	c.Status(http.StatusOK)
+	if h.Jobs == nil {
+		c.String(http.StatusServiceUnavailable, msgSuggestNotConfigured)
+		return
+	}
+	if !h.Jobs.Status(name).Running && h.Jobs.Acknowledge(name) {
+		c.Header("HX-Refresh", "true")
+	}
+	label := map[string]string{"candidates": "Generate suggestions", "grades": "Suggest grades"}[name]
+	action := map[string]string{"candidates": "/admin/relevance/suggest", "grades": "/admin/relevance/grades"}[name]
+	query := ""
+	if name == "grades" {
+		query = strings.TrimSpace(c.Query("q"))
+	}
+	renderPartialHTML(c, "relevance", "relevance_job", h.jobView(name, label, action, query, "This can take a few minutes."))
 }

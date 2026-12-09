@@ -1,10 +1,5 @@
 package assistant
 
-import (
-	"regexp"
-	"strings"
-)
-
 // sensitiveTerms mark content that must be reviewed by a person: prices, health, money, law and decisions
 // that can change someone's life. The assistant does not suggest grades for them. The list is deliberately
 // broad: a false positive only sends a result to a person, while a false negative would let the model
@@ -23,16 +18,4 @@ var sensitiveTerms = []string{
 	"lawsuit", "contract", "emergency", "pregnancy", "suicide",
 	"impuesto", "impuestos", "préstamo", "prestamo", "hipoteca", "seguro", "seguros", "pensión", "pension",
 	"inversión", "inversion", "demanda", "contrato", "emergencia", "embarazo", "suicidio",
-}
-
-var sensitivePattern = regexp.MustCompile(`(?i)\b(` + strings.Join(sensitiveTerms, "|") + `)\b`)
-
-// Sensitive reports whether the text needs expert review, and the term that triggered it. An empty text is
-// not sensitive; it simply has nothing to judge.
-func Sensitive(text string) (bool, string) {
-	m := sensitivePattern.FindString(text)
-	if m == "" {
-		return false, ""
-	}
-	return true, strings.ToLower(m)
 }

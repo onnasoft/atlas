@@ -92,6 +92,11 @@ func main() {
 		crawlAdmin = c
 	}
 
+	policy, err := assistant.NewPolicy(cfg.Assistant.Review, cfg.Assistant.SensitiveTerms)
+	if err != nil {
+		logger.Default.Error("invalid assistant configuration: ", err)
+		os.Exit(1)
+	}
 	var grades handlers.GradeSuggester // nil: the assistant is not configured
 	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
 		a := cfg.Assistant
@@ -101,6 +106,7 @@ func main() {
 			Search:    storageClient,
 			Judged:    store.NewJudgments(pool),
 			Store:     store.NewSuggestions(pool),
+			Policy:    policy,
 		}
 	}
 
@@ -131,6 +137,7 @@ func main() {
 		Candidates:   candidates,
 		Suggest:      suggest,
 		Grades:       grades,
+		Policy:       policy,
 		Fetcher:      crawler.NewFetcher(cfg.Crawl.UserAgent),
 		UserAgent:    cfg.Crawl.UserAgent,
 		DocIndex:     docIndex,

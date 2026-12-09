@@ -97,8 +97,12 @@ func TestRelevanceSuggestRunsTheAssistantWithCSRF(t *testing.T) {
 	}
 
 	rec = send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
-	if rec.Code != http.StatusOK || calls != 1 || rec.Header().Get("HX-Refresh") != "true" {
-		t.Errorf("status %d, calls %d, HX-Refresh %q; want 200, one call and a refresh", rec.Code, calls, rec.Header().Get("HX-Refresh"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `id="job-candidates"`) {
+		t.Fatalf("status %d: the reply must be the job panel: %s", rec.Code, rec.Body.String())
+	}
+	done := waitJob(t, r, cookie, "/admin/relevance/jobs/candidates")
+	if calls != 1 || done.Header().Get("HX-Refresh") != "true" || !strings.Contains(done.Body.String(), "Added 3 new") {
+		t.Errorf("calls %d, refresh %q: %s", calls, done.Header().Get("HX-Refresh"), done.Body.String())
 	}
 }
 
@@ -108,14 +112,15 @@ func TestRelevanceSuggestShowsErrorsAndNeedsConfiguration(t *testing.T) {
 	}
 	r := appWithCrawler(t, routes.Deps{Search: fakeRelevanceSearcher{}, Judgments: &fakeJudgments{}, Suggest: failing})
 	cookie, csrf := adminSession(t, r)
-	rec := send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
-	if !strings.Contains(rec.Body.String(), "Could not generate suggestions") || !strings.Contains(rec.Body.String(), "invalid key") {
-		t.Errorf("the error must be shown on the page: %s", rec.Body.String())
+	send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	done := waitJob(t, r, cookie, "/admin/relevance/jobs/candidates")
+	if !strings.Contains(done.Body.String(), "invalid key") || !strings.Contains(done.Body.String(), "text-red-700") {
+		t.Errorf("the error must be shown on the panel: %s", done.Body.String())
 	}
 
 	r = appWithCrawler(t, routes.Deps{Search: fakeRelevanceSearcher{}, Judgments: &fakeJudgments{}})
 	cookie, csrf = adminSession(t, r)
-	rec = send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
+	rec := send(r, http.MethodPost, "/admin/relevance/suggest", nil, map[string]string{"X-CSRF-Token": csrf}, cookie)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("not configured: status %d, want 503", rec.Code)
 	}
