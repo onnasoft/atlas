@@ -177,7 +177,7 @@
 {{end}}
 
 {{define "relevance_evaluate"}}
-<div id="evaluate-controls" class="flex flex-wrap items-center gap-2"{{if .IsCandidate}} hx-get="/admin/relevance/evaluate-controls?q={{urlquery .Query}}&language={{urlquery .Language}}" hx-trigger="relevance-changed from:body" hx-sync="this:replace" hx-swap="outerHTML"{{end}}>
+<div id="evaluate-controls" class="flex flex-wrap items-center gap-2"{{if .IsCandidate}} hx-get="/admin/relevance/evaluate-controls?q={{urlquery .Query}}&language={{urlquery .Language}}&qlang={{urlquery .ListLanguage}}" hx-trigger="relevance-changed from:body" hx-sync="this:replace" hx-swap="outerHTML"{{end}}>
   {{if .IsCandidate}}
   {{if .Evaluated}}<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">Evaluated</span>{{end}}
   {{if or .Evaluated .AllGraded}}
@@ -194,7 +194,7 @@
   <span class="text-xs text-slate-600">{{len .Pending}} result(s) left to grade (highlighted below) before this query can be marked as evaluated.</span>
   {{end}}
   {{if and .Evaluated .NextQuery}}
-  <a href="/admin/relevance?q={{urlquery .NextQuery}}" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">Take next query: {{.NextQuery}}</a>
+  <a href="/admin/relevance?q={{urlquery .NextQuery}}{{if .ListLanguage}}&qlang={{urlquery .ListLanguage}}{{end}}" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700">Take next query: {{.NextQuery}}</a>
   {{end}}
   {{end}}
 </div>

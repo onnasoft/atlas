@@ -118,11 +118,17 @@
           <div class="flex items-center justify-between gap-4">
             <h2 id="informe-titulo" class="text-lg font-semibold text-slate-900">Report</h2>
             {{if .Enabled}}
-            <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
-                    class="rounded-lg px-3 py-1.5 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50">Recalculate</button>
+            <div class="flex items-center gap-3">
+              <span id="report-busy" class="htmx-indicator text-xs text-slate-500">Recalculating the report, this takes several seconds…</span>
+              <button type="button" hx-get="/admin/relevance/report?recalculate=1" hx-target="#informe" hx-swap="innerHTML"
+                      hx-disabled-elt="this" hx-indicator="#report-busy"
+                      class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-sky-700 ring-1 ring-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60">Recalculate</button>
+            </div>
             {{end}}
           </div>
-          <div id="informe" class="mt-3"{{if .Enabled}} hx-get="/admin/relevance/report" hx-trigger="load"{{end}}></div>
+          <div id="informe" class="mt-3"{{if .Enabled}} hx-get="/admin/relevance/report" hx-trigger="load" hx-indicator="#report-loading"{{end}}>
+            <p id="report-loading" class="htmx-indicator text-sm text-slate-500">Loading the report…</p>
+          </div>
         </section>
       </div>
     </main>

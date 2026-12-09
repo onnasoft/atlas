@@ -11,6 +11,7 @@ import (
 
 	"github.com/onnasoft/atlas/internal/api/routes"
 	"github.com/onnasoft/atlas/internal/assistant"
+	"github.com/onnasoft/atlas/internal/search"
 )
 
 // fakeCandidates keeps candidate queries in memory, in the order they were added.
@@ -231,5 +232,37 @@ func TestSuggestedQueriesFilterByLanguage(t *testing.T) {
 	}
 	if !strings.Contains(body, `<option value="es" selected>`) {
 		t.Error("the filter must show the selected language")
+	}
+}
+
+// twoSectionsSearcher returns two sections of one document, and one section of another.
+type twoSectionsSearcher struct{}
+
+func (twoSectionsSearcher) LexicalSearch(context.Context, search.Query) (search.Page, error) {
+	return search.Page{Total: 3, Hits: []search.Hit{
+		{ChunkID: "c1", DocumentID: "doc-a", URL: "https://a.org/x", Title: "Document A", Snippet: "first match"},
+		{ChunkID: "c2", DocumentID: "doc-a", URL: "https://a.org/x", Title: "Document A", Snippet: "second match"},
+		{ChunkID: "c3", DocumentID: "doc-b", URL: "https://b.org/y", Title: "Document B", Snippet: "other"},
+	}}, nil
+}
+
+func (twoSectionsSearcher) HybridSearch(ctx context.Context, q search.Query) (search.Page, error) {
+	return twoSectionsSearcher{}.LexicalSearch(ctx, q)
+}
+
+// A document appears once in the search results, with the number of other matching sections.
+func TestSearchShowsEachDocumentOnce(t *testing.T) {
+	r := appWithCrawler(t, routes.Deps{Search: twoSectionsSearcher{}})
+	cookie, _ := adminSession(t, r)
+
+	body := send(r, http.MethodGet, "/admin/search-results?q=match", nil, nil, cookie).Body.String()
+	if strings.Count(body, "Document A") != 1 {
+		t.Errorf("Document A must be listed once, got %d times", strings.Count(body, "Document A"))
+	}
+	if !strings.Contains(body, "1 more section(s) of this document match") {
+		t.Error("the other matching section must be counted")
+	}
+	if !strings.Contains(body, "Document B") {
+		t.Error("the other document must still be listed")
 	}
 }

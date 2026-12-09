@@ -50,6 +50,8 @@ type adminSearchRow struct {
 	Language   string
 	Snippet    template.HTML
 	Score      float64
+	// MoreSections counts the other sections of the same document that also matched.
+	MoreSections int
 }
 
 type adminSearchResults struct {
@@ -134,8 +136,15 @@ func (h *AdminSearchHandler) Results(c *gin.Context) {
 		return
 	}
 
+	// One row per document: the best section is shown, and the others are counted.
 	rows := make([]adminSearchRow, 0, len(out.Hits))
+	rowOf := map[string]int{}
 	for _, hit := range out.Hits {
+		if i, seen := rowOf[hit.DocumentID]; seen && hit.DocumentID != "" {
+			rows[i].MoreSections++
+			continue
+		}
+		rowOf[hit.DocumentID] = len(rows)
 		rows = append(rows, adminSearchRow{
 			DocumentID: hit.DocumentID, URL: hit.URL, Title: hit.Title, Heading: hit.Heading,
 			Language: hit.Language, Snippet: highlight(hit.Snippet), Score: hit.Score,

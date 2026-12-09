@@ -202,9 +202,9 @@ func (h *RelevanceHandler) Page(c *gin.Context) {
 				logger.Default.With("error", err.Error()).Error("could not list candidate queries")
 			}
 			cands = pendingFirst(cands)
-			data.IsCandidate, data.Evaluated, data.NextQuery = candidateFocus(cands, data.Query)
-			// The language filter only narrows the list shown; the current query is always found in full.
 			data.ListLanguage = languageParam(c.Query("qlang"))
+			data.IsCandidate, data.Evaluated, data.NextQuery = focusFor(cands, data.Query, data.ListLanguage)
+			// The language filter only narrows the list shown; the current query is always found in full.
 			shown := cands
 			if data.ListLanguage != "" {
 				shown = nil
@@ -392,6 +392,11 @@ func (h *RelevanceHandler) Report(c *gin.Context) {
 // and joins each one with the grade it already has. The order is by chunk id, not by score or by mode,
 // so that whoever judges does not see where each result comes from.
 func (h *RelevanceHandler) results(ctx context.Context, q, language string) ([]judgmentRow, error) {
+	return h.resultsWith(ctx, q, language, true)
+}
+
+// resultsWith is results; withText says whether to read the full section of each result.
+func (h *RelevanceHandler) resultsWith(ctx context.Context, q, language string, withText bool) ([]judgmentRow, error) {
 	lexico, err := h.Searcher.LexicalSearch(ctx, search.Query{Text: q, Limit: relevanceK, Language: language})
 	if err != nil {
 		return nil, err
@@ -426,7 +431,7 @@ func (h *RelevanceHandler) results(ctx context.Context, q, language string) ([]j
 	// The text of each document's sections, read once per document.
 	texts := map[string]map[string]string{}
 	for _, hit := range hits {
-		if h.Sections == nil || hit.DocumentID == "" {
+		if !withText || h.Sections == nil || hit.DocumentID == "" {
 			continue
 		}
 		if _, ok := texts[hit.DocumentID]; ok {
@@ -663,6 +668,13 @@ func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
 // candidateFocus finds the query being viewed among the suggested queries. next is the first query after it
 // (wrapping around) that is still open: not closed and not rejected. It is empty if there is none.
 func candidateFocus(cands []assistant.Stored, query string) (isCandidate, evaluated bool, next string) {
+	return focusFor(cands, query, "")
+}
+
+// focusFor says whether the query is a suggested one, whether it is evaluated, and which query comes next.
+// The next query is taken from the language being listed, when one is chosen, so "Take next query" stays in
+// that language. The current query is always found in the full list.
+func focusFor(cands []assistant.Stored, query, listLanguage string) (isCandidate, evaluated bool, next string) {
 	idx := -1
 	for i, c := range cands {
 		if c.Query == query {
@@ -673,24 +685,45 @@ func candidateFocus(cands []assistant.Stored, query string) (isCandidate, evalua
 	if idx < 0 {
 		return false, false, ""
 	}
-	for k := 1; k < len(cands); k++ {
-		c := cands[(idx+k)%len(cands)]
-		if !c.Evaluated && c.Status != "rejected" {
-			return true, cands[idx].Evaluated, c.Query
+	// The next query stays in the language being listed, or else in the language of the current query, so it
+	// does not depend on the address the page was opened from.
+	lang := listLanguage
+	if lang == "" {
+		lang = cands[idx].Language
+	}
+	pool := make([]assistant.Stored, 0, len(cands))
+	for _, c := range cands {
+		if c.Language == lang || c.Query == query {
+			pool = append(pool, c)
 		}
 	}
-	return true, cands[idx].Evaluated, ""
+	pos := -1
+	for i, c := range pool {
+		if c.Query == query {
+			pos = i
+			break
+		}
+	}
+	evaluated = cands[idx].Evaluated
+	for k := 1; k <= len(pool); k++ {
+		c := pool[(pos+k+len(pool))%len(pool)]
+		if c.Query != query && !c.Evaluated && c.Status != "rejected" {
+			return true, evaluated, c.Query
+		}
+	}
+	return true, evaluated, ""
 }
 
 // evaluateView is what the evaluate controls need to show for a query.
 type evaluateView struct {
-	Query       string
-	Language    string
-	IsCandidate bool
-	Evaluated   bool
-	AllGraded   bool
-	Pending     []pendingItem
-	NextQuery   string
+	Query        string
+	Language     string
+	ListLanguage string
+	IsCandidate  bool
+	Evaluated    bool
+	AllGraded    bool
+	Pending      []pendingItem
+	NextQuery    string
 }
 
 // languageParam keeps a language code from the address if it is a plain code such as "es"; anything else
@@ -810,8 +843,8 @@ func pendingOf(rows []judgmentRow) []pendingItem {
 
 // evaluateState reads whether the query is a suggested one, whether it is closed, whether every result has a
 // person's grade, and which query comes next.
-func (h *RelevanceHandler) evaluateState(ctx context.Context, query, language string) (evaluateView, error) {
-	v := evaluateView{Query: query, Language: language}
+func (h *RelevanceHandler) evaluateState(ctx context.Context, query, language, listLanguage string) (evaluateView, error) {
+	v := evaluateView{Query: query, Language: language, ListLanguage: listLanguage}
 	if h.Candidates == nil || query == "" {
 		return v, nil
 	}
@@ -819,11 +852,13 @@ func (h *RelevanceHandler) evaluateState(ctx context.Context, query, language st
 	if err != nil {
 		return v, err
 	}
-	v.IsCandidate, v.Evaluated, v.NextQuery = candidateFocus(cands, query)
+	cands = pendingFirst(cands)
+	v.IsCandidate, v.Evaluated, v.NextQuery = focusFor(cands, query, listLanguage)
 	if !v.IsCandidate {
 		return v, nil
 	}
-	rows, err := h.results(ctx, query, language)
+	// The states only count grades, so the section texts are not read here: that keeps the refresh fast.
+	rows, err := h.resultsWith(ctx, query, language, false)
 	if err != nil {
 		return v, err
 	}
@@ -846,7 +881,7 @@ func (h *RelevanceHandler) EvaluateControls(c *gin.Context) {
 		c.String(http.StatusBadRequest, "Invalid query.")
 		return
 	}
-	v, err := h.evaluateState(c.Request.Context(), query, languageParam(c.Query("language")))
+	v, err := h.evaluateState(c.Request.Context(), query, languageParam(c.Query("language")), languageParam(c.Query("qlang")))
 	if err != nil {
 		logger.Default.With("error", err.Error()).Error("could not read the state of the query")
 		c.String(http.StatusInternalServerError, "Could not read the query.")

@@ -15,6 +15,7 @@
     {{if .Heading}}<span class="text-xs text-slate-500"> · {{.Heading}}</span>{{end}}
     <p class="break-all text-xs text-slate-500">{{.URL}}{{if .Language}} · {{.Language}}{{end}}</p>
     <p class="mt-2 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Snippet}}</p>
+    {{if .MoreSections}}<p class="mt-1 text-xs text-slate-500">{{.MoreSections}} more section(s) of this document match.</p>{{end}}
   </li>
   {{end}}
 </ol>
