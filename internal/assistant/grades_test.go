@@ -9,18 +9,24 @@ import (
 	"github.com/onnasoft/atlas/internal/search"
 )
 
-// recordingModel answers with a fixed JSON and keeps the user messages it received.
-type recordingModel struct {
-	answer string
-	calls  int
-	users  []string
+// fakeReranker returns fixed scores and records the ids it was asked to score.
+type fakeReranker struct {
+	scores map[string]float64
+	asked  [][]string
 }
 
-func (m *recordingModel) Complete(_ context.Context, _, user string) (string, error) {
-	m.calls++
-	m.users = append(m.users, user)
-	return m.answer, nil
+func (f *fakeReranker) Rerank(_ context.Context, _ string, ids, _ []string) (map[string]float64, error) {
+	f.asked = append(f.asked, ids)
+	out := map[string]float64{}
+	for _, id := range ids {
+		if s, ok := f.scores[id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
 }
+
+func (f *fakeReranker) calls() int { return len(f.asked) }
 
 type fakeSearch struct{ hits []search.Hit }
 
@@ -43,7 +49,9 @@ type memorySuggestions struct {
 }
 
 func (m *memorySuggestions) SaveSuggestions(_ context.Context, _, _ string, sugg []Suggestion) error {
-	m.saved = map[string]Suggestion{}
+	if m.saved == nil {
+		m.saved = map[string]Suggestion{}
+	}
 	for _, s := range sugg {
 		m.saved[s.ChunkID] = s
 	}
@@ -69,10 +77,10 @@ var hits = []search.Hit{
 }
 
 func TestSuggestGradesSkipsSensitiveAndJudgedResults(t *testing.T) {
-	model := &recordingModel{answer: `[{"chunk_id": "c1", "grade": 2, "reason": "explains caching"}]`}
+	rr := &fakeReranker{scores: map[string]float64{"c1": 0.9}}
 	store := &memorySuggestions{}
 	svc := &GradeService{
-		Model: model, ModelName: "free", Search: fakeSearch{hits},
+		Reranker: rr, ModelName: "bge-reranker-base", Search: fakeSearch{hits},
 		Judged: fakeJudged{"c3": 1}, Store: store,
 	}
 	sum, err := svc.SuggestGrades(context.Background(), "http cache")
@@ -82,62 +90,56 @@ func TestSuggestGradesSkipsSensitiveAndJudgedResults(t *testing.T) {
 	if sum.Suggested != 1 || sum.ExpertOnly != 1 || sum.Judged != 1 {
 		t.Errorf("summary = %+v", sum)
 	}
-	if model.calls != 1 {
-		t.Fatalf("model calls = %d, want 1", model.calls)
+	if rr.calls() != 1 || len(rr.asked[0]) != 1 || rr.asked[0][0] != "c1" {
+		t.Errorf("the reranker must score only c1, got %v", rr.asked)
 	}
-	if strings.Contains(model.users[0], "Monthly price") || strings.Contains(model.users[0], "Cache headers") {
-		t.Errorf("sensitive or already judged text was sent to the model: %s", model.users[0])
-	}
-	if got := store.saved["c1"]; got.Grade != 2 || got.Reason != "explains caching" {
+	got := store.saved["c1"]
+	if got.Grade != 2 || !strings.Contains(got.Reason, "0.90") {
 		t.Errorf("saved suggestion = %+v", got)
 	}
 }
 
-func TestSuggestGradesNeverCallsTheModelForSensitiveQueries(t *testing.T) {
-	model := &recordingModel{answer: `[]`}
+func TestSuggestGradesNeverScoresSensitiveQueries(t *testing.T) {
+	rr := &fakeReranker{}
 	store := &memorySuggestions{}
-	svc := &GradeService{Model: model, Search: fakeSearch{hits}, Judged: fakeJudged{}, Store: store}
+	svc := &GradeService{Reranker: rr, Search: fakeSearch{hits}, Judged: fakeJudged{}, Store: store}
 	sum, err := svc.SuggestGrades(context.Background(), "medicine dosage for children")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sum.QueryExpert || model.calls != 0 || store.saved != nil {
-		t.Errorf("summary %+v, calls %d; a sensitive query must get no suggestions", sum, model.calls)
+	if !sum.QueryExpert || rr.calls() != 0 || store.saved != nil {
+		t.Errorf("summary %+v, calls %d; a sensitive query must get no suggestions", sum, rr.calls())
 	}
 }
 
-func TestParseGradesDropsInvalidEntries(t *testing.T) {
-	items := []Item{{ChunkID: "c1"}, {ChunkID: "c2"}}
-	got, err := parseGrades(`[
-		{"chunk_id": "c1", "grade": 1, "reason": "partly"},
-		{"chunk_id": "c1", "grade": 2, "reason": "duplicate"},
-		{"chunk_id": "ghost", "grade": 2, "reason": "unknown"},
-		{"chunk_id": "c2", "grade": 5, "reason": "out of range"}
-	]`, items)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].ChunkID != "c1" || got[0].Grade != 1 {
-		t.Errorf("got %+v; only the first valid grade for c1 must remain", got)
-	}
-}
-
-func TestParseGradesFailsWithoutValidGrades(t *testing.T) {
-	if _, err := parseGrades(`[{"chunk_id": "ghost", "grade": 2}]`, []Item{{ChunkID: "c1"}}); err == nil {
-		t.Error("no valid grades must be an error")
-	}
-}
-
-func TestSuggestGradesDoesNotProposeRejectedResultsAgain(t *testing.T) {
-	model := &recordingModel{answer: `[]`}
-	store := &memorySuggestions{saved: map[string]Suggestion{
-		"c1": {ChunkID: "c1", Grade: 2, Rejected: true},
-	}}
-	svc := &GradeService{Model: model, Search: fakeSearch{hits[:1]}, Judged: fakeJudged{}, Store: store}
+func TestSuggestGradesDoesNotScoreRejectedResultsAgain(t *testing.T) {
+	rr := &fakeReranker{}
+	store := &memorySuggestions{saved: map[string]Suggestion{"c1": {ChunkID: "c1", Grade: 2, Rejected: true}}}
+	svc := &GradeService{Reranker: rr, Search: fakeSearch{hits[:1]}, Judged: fakeJudged{}, Store: store}
 	if _, err := svc.SuggestGrades(context.Background(), "http cache"); err != nil {
 		t.Fatal(err)
 	}
-	if model.calls != 0 {
-		t.Errorf("model calls = %d; a rejected result must not be sent again", model.calls)
+	if rr.calls() != 0 {
+		t.Errorf("reranker calls = %d; a rejected result must not be scored again", rr.calls())
+	}
+}
+
+func TestGradeFromScoreUsesTheThresholds(t *testing.T) {
+	cases := map[float64]int{0.95: 2, 0.72: 2, 0.719: 1, 0.68: 1, 0.679: 0, 0.01: 0}
+	for score, want := range cases {
+		if got := gradeFromScore(score); got != want {
+			t.Errorf("gradeFromScore(%v) = %d, want %d", score, got, want)
+		}
+	}
+}
+
+func TestPassageTextKeepsTheSectionAndStaysWithinTheLimit(t *testing.T) {
+	text := passageText(Item{Title: "Caching guide", Heading: "Cache-Control", Snippet: "Set <mark>max-age</mark>."})
+	if text != "Caching guide\nCache-Control\nSet max-age." {
+		t.Errorf("passage = %q", text)
+	}
+	long := passageText(Item{Title: "T", Snippet: strings.Repeat("é", 5000)})
+	if n := len([]rune(long)); n > maxPassageRunes {
+		t.Errorf("passage has %d runes, limit %d", n, maxPassageRunes)
 	}
 }

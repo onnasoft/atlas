@@ -17,14 +17,14 @@
   {{if .ExpertOnly}}
   <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
   {{else if and (ge .SuggestedGrade 0) (lt .Grade 0)}}
-  <p class="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests grade {{.SuggestedGrade}}</strong>: {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until you accept it or grade the result yourself.</p>
+  <p class="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests: {{.SuggestedLabel}}</strong>. {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until you accept it or grade the result yourself.</p>
   <div class="mt-2 flex flex-wrap items-center gap-2">
     <form hx-post="/admin/relevance/suggestion/accept" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
       <input type="hidden" name="query" value="{{.Query}}">
       <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
       <input type="hidden" name="document_id" value="{{.DocumentID}}">
       <input type="hidden" name="url" value="{{.URL}}">
-      <button type="submit" class="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700">Accept grade {{.SuggestedGrade}}</button>
+      <button type="submit" class="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700">Accept: {{.SuggestedLabel}}</button>
     </form>
     <form hx-post="/admin/relevance/suggestion/reject" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
       <input type="hidden" name="query" value="{{.Query}}">

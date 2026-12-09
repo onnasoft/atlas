@@ -161,6 +161,33 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]search.
 	return hits, nil
 }
 
+// Rerank scores each text against the query with a reranker model. ids and texts are parallel slices. The
+// returned map goes from id to a score in (0, 1), where a higher score is a better match.
+func (c *Client) Rerank(ctx context.Context, query string, ids, texts []string) (map[string]float64, error) {
+	if len(ids) != len(texts) {
+		return nil, fmt.Errorf("rerank: %d ids for %d texts", len(ids), len(texts))
+	}
+	passages := make([]map[string]string, 0, len(ids))
+	for i := range ids {
+		passages = append(passages, map[string]string{"id": ids[i], "text": texts[i]})
+	}
+	var out struct {
+		Scores []struct {
+			ID    string  `json:"id"`
+			Score float64 `json:"score"`
+		} `json:"scores"`
+	}
+	body := map[string]any{"query": query, "passages": passages}
+	if err := c.do(ctx, http.MethodPost, "/v1/rerank", body, &out); err != nil {
+		return nil, err
+	}
+	scores := make(map[string]float64, len(out.Scores))
+	for _, s := range out.Scores {
+		scores[s.ID] = s.Score
+	}
+	return scores, nil
+}
+
 // LexicalSearch queries the service's text index. Empty filters are not sent.
 func (c *Client) LexicalSearch(ctx context.Context, q search.Query) (search.Page, error) {
 	body := map[string]any{"query": q.Text, "limit": q.Limit, "offset": q.Offset}

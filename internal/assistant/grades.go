@@ -2,12 +2,10 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/onnasoft/atlas/internal/relevance"
 	"github.com/onnasoft/atlas/internal/search"
@@ -27,6 +25,7 @@ type Item struct {
 	ChunkID string
 	Title   string
 	URL     string
+	Heading string // the section of the page this text belongs to
 	Snippet string
 }
 
@@ -59,21 +58,21 @@ type Searcher interface {
 
 // GradeService suggests grades for the results of a query.
 type GradeService struct {
-	Model     Model
-	ModelName string
+	Reranker  Reranker
+	ModelName string // stored with each suggestion: the name of the reranker
 	Search    Searcher
 	Judged    JudgedLookup
 	Store     SuggestionStore
 	Policy    *Policy // nil: the standard policy
 }
 
+// Reranker scores each text against the query. A higher score is a better match, in (0, 1).
+type Reranker interface {
+	Rerank(ctx context.Context, query string, ids, texts []string) (map[string]float64, error)
+}
+
 // perSearch is how many results each search contributes to the pool that is judged.
 const perSearch = 10
-
-const gradeSystemPrompt = `You grade search results for a search engine over public web documents.
-For each result, grade how well it answers the query: 0 = not relevant, 1 = partly relevant, 2 = highly
-relevant. Base the grade only on the text you are shown. Give a short reason, one sentence. Reply only with
-a JSON array, with no prose and no code fences.`
 
 // SuggestGrades grades the results of a query that people have not graded yet, and saves the suggestions.
 // Results whose text is sensitive are not sent to the model. A query that is sensitive gets no suggestions.
@@ -119,7 +118,7 @@ func (g *GradeService) SuggestGrades(ctx context.Context, query string) (GradeSu
 		return sum, nil
 	}
 
-	verdicts, err := JudgeResults(ctx, g.Model, query, send)
+	verdicts, err := g.score(ctx, query, send)
 	if err != nil {
 		return sum, err
 	}
@@ -153,74 +152,74 @@ func (g *GradeService) pool(ctx context.Context, query string) ([]Item, error) {
 				continue
 			}
 			seen[h.ChunkID] = true
-			out = append(out, Item{ChunkID: h.ChunkID, Title: h.Title, URL: h.URL, Snippet: h.Snippet})
+			out = append(out, Item{ChunkID: h.ChunkID, Title: h.Title, URL: h.URL, Heading: h.Heading, Snippet: h.Snippet})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ChunkID < out[j].ChunkID })
 	return out, nil
 }
 
-// JudgeResults asks the model for a grade for each item and validates the answer. Entries that name an
-// unknown chunk, a grade outside 0 to 2, or repeat a chunk are dropped.
-func JudgeResults(ctx context.Context, m Model, query string, items []Item) ([]Suggestion, error) {
-	raw, err := m.Complete(ctx, gradeSystemPrompt, gradePrompt(query, items))
+// Score thresholds that turn a reranker score into a grade. Calibrated on 32 judgments written by a person
+// (3 queries, against the storage's chunk text): 0.68 separates not relevant from relevant, 0.72 picks the
+// highest grade. The 1 and 2 split is weak with this little data; recalibrate as judgments grow.
+const (
+	gradeHighScore  = 0.72 // at or above: 2
+	gradePartScore  = 0.68 // at or above: 1
+	maxPassageRunes = 3000
+)
+
+// gradeFromScore maps a reranker score to a grade 0, 1 or 2.
+func gradeFromScore(score float64) int {
+	switch {
+	case score >= gradeHighScore:
+		return 2
+	case score >= gradePartScore:
+		return 1
+	}
+	return 0
+}
+
+// score asks the reranker for a score per item and turns each score into a suggestion. The reason keeps the
+// score, so a person can see why a grade was suggested.
+func (g *GradeService) score(ctx context.Context, query string, items []Item) ([]Suggestion, error) {
+	ids := make([]string, 0, len(items))
+	texts := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ChunkID)
+		texts = append(texts, passageText(it))
+	}
+	scores, err := g.Reranker.Rerank(ctx, query, ids, texts)
 	if err != nil {
 		return nil, err
 	}
-	return parseGrades(raw, items)
-}
-
-func gradePrompt(query string, items []Item) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Query: %q\n\nGrade each result. Each element of the array is an object with:\n", query)
-	b.WriteString(`- "chunk_id": the id of the result (string)` + "\n")
-	b.WriteString(`- "grade": 0, 1 or 2 (integer)` + "\n")
-	b.WriteString(`- "reason": one short sentence (string)` + "\n\nResults:\n")
+	out := make([]Suggestion, 0, len(items))
 	for _, it := range items {
-		snippet := strings.NewReplacer("<mark>", "", "</mark>", "").Replace(it.Snippet)
-		if utf8.RuneCountInString(snippet) > MaxExcerpt {
-			snippet = string([]rune(snippet)[:MaxExcerpt])
-		}
-		fmt.Fprintf(&b, "\n- chunk_id: %s\n  title: %s\n  url: %s\n  text: %s\n", it.ChunkID, it.Title, it.URL, snippet)
-	}
-	return b.String()
-}
-
-func parseGrades(raw string, items []Item) ([]Suggestion, error) {
-	start := strings.Index(raw, "[")
-	end := strings.LastIndex(raw, "]")
-	if start < 0 || end < start {
-		return nil, errors.New("the model did not return a JSON array")
-	}
-	var list []struct {
-		ChunkID string `json:"chunk_id"`
-		Grade   int    `json:"grade"`
-		Reason  string `json:"reason"`
-	}
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &list); err != nil {
-		return nil, fmt.Errorf("the model's array is not valid JSON: %w", err)
-	}
-	known := make(map[string]bool, len(items))
-	for _, it := range items {
-		known[it.ChunkID] = true
-	}
-	seen := map[string]bool{}
-	var out []Suggestion
-	for _, e := range list {
-		if !known[e.ChunkID] || seen[e.ChunkID] || e.Grade < 0 || e.Grade > 2 {
+		s, ok := scores[it.ChunkID]
+		if !ok {
 			continue
 		}
-		seen[e.ChunkID] = true
-		reason := strings.TrimSpace(e.Reason)
-		if utf8.RuneCountInString(reason) > 300 {
-			reason = string([]rune(reason)[:300])
-		}
-		out = append(out, Suggestion{ChunkID: e.ChunkID, Grade: e.Grade, Reason: reason})
-	}
-	if len(out) == 0 {
-		return nil, errors.New("the model returned no valid grades")
+		out = append(out, Suggestion{
+			ChunkID: it.ChunkID,
+			Grade:   gradeFromScore(s),
+			Reason:  fmt.Sprintf("Reranker score %.2f for this section.", s),
+		})
 	}
 	return out, nil
+}
+
+// passageText is the text the reranker reads for a result: its page title, its section and its text.
+func passageText(it Item) string {
+	text := strings.NewReplacer("<mark>", "", "</mark>", "").Replace(it.Snippet)
+	parts := []string{it.Title}
+	if it.Heading != "" {
+		parts = append(parts, it.Heading)
+	}
+	parts = append(parts, text)
+	s := strings.Join(parts, "\n")
+	if r := []rune(s); len(r) > maxPassageRunes {
+		s = string(r[:maxPassageRunes])
+	}
+	return s
 }
 
 // Suggestions returns the suggestions saved for a query.

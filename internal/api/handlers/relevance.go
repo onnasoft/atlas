@@ -91,6 +91,7 @@ type judgmentRow struct {
 	// Suggested grade from the assistant, -1 if there is none. It is not a judgment.
 	SuggestedGrade  int
 	SuggestedReason string
+	SuggestedLabel  string // the name of SuggestedGrade, for people to read
 	// ExpertOnly marks a result whose text is sensitive: a person must grade it, with no suggestion.
 	ExpertOnly bool
 }
@@ -331,6 +332,7 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 		}
 		if sug, ok := sugeridas[hit.ChunkID]; ok && grade < 0 && !sug.Rejected {
 			row.SuggestedGrade, row.SuggestedReason = sug.Grade, sug.Reason
+			row.SuggestedLabel = gradeLabel(sug.Grade)
 		}
 		if grade < 0 {
 			if sensitive, _ := h.Policy.IsSensitive(hit.Title + " " + hit.Snippet); sensitive {
@@ -349,9 +351,20 @@ func buttons(grade int) []gradeButton {
 }
 
 // buttonsWith also marks the grade the assistant suggests, when there is one and nobody has graded yet.
+// gradeLabels are the names people see for the grades 0, 1 and 2.
+var gradeLabels = [3]string{"Not relevant", "Relevant", "Highly relevant"}
+
+// gradeLabel returns the name of a grade, or "" if it is not one of 0, 1 or 2.
+func gradeLabel(grade int) string {
+	if grade < 0 || grade >= len(gradeLabels) {
+		return ""
+	}
+	return gradeLabels[grade]
+}
+
 func buttonsWith(grade, suggested int) []gradeButton {
 	options := []struct{ value, label string }{
-		{"0", "Not relevant"}, {"1", "Relevant"}, {"2", "Highly relevant"}, {"clear", "Unjudged"},
+		{"0", gradeLabels[0]}, {"1", gradeLabels[1]}, {"2", gradeLabels[2]}, {"clear", "Unjudged"},
 	}
 	out := make([]gradeButton, 0, len(options))
 	for _, o := range options {

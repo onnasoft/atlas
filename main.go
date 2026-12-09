@@ -99,10 +99,9 @@ func main() {
 	}
 	var grades handlers.GradeSuggester // nil: the assistant is not configured
 	if pool != nil && storageClient != nil && cfg.Assistant.Enabled {
-		a := cfg.Assistant
 		grades = &assistant.GradeService{
-			Model:     assistant.NewOpenAI(a.URL, a.APIKey, a.Model),
-			ModelName: a.Model,
+			Reranker:  storageClient,
+			ModelName: "bge-reranker-base",
 			Search:    storageClient,
 			Judged:    store.NewJudgments(pool),
 			Store:     store.NewSuggestions(pool),

@@ -63,7 +63,7 @@ func TestRelevancePageShowsSuggestionsAndExpertOnlyResults(t *testing.T) {
 
 	rec := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie)
 	body := rec.Body.String()
-	if !strings.Contains(body, "AI suggests grade 2") || !strings.Contains(body, "explains caching") {
+	if !strings.Contains(body, "AI suggests: Highly relevant") || !strings.Contains(body, "explains caching") {
 		t.Errorf("the suggestion must be shown: %s", body)
 	}
 	if !strings.Contains(body, "Expert review required") {
@@ -72,7 +72,7 @@ func TestRelevancePageShowsSuggestionsAndExpertOnlyResults(t *testing.T) {
 	if !strings.Contains(body, "Suggest grades") {
 		t.Errorf("the suggest-grades button must be shown: %s", body)
 	}
-	if strings.Count(body, "AI suggests grade") != 1 {
+	if strings.Count(body, "AI suggests:") != 1 {
 		t.Errorf("only one result has a suggestion; the sensitive one must have none")
 	}
 }
