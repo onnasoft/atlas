@@ -273,7 +273,7 @@ func TestGradedResultsMoveDownAndEvaluateNeedsEveryGrade(t *testing.T) {
 	cookie, _ := adminSession(t, r)
 
 	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
-	if strings.Index(body, `id="row-c2"`) > strings.Index(body, `id="row-c1"`) {
+	if strings.Index(body, `id="juez-c2"`) > strings.Index(body, `id="juez-c1"`) {
 		t.Error("the result still to grade (c2) must come before the graded one (c1)")
 	}
 	if strings.Contains(body, "Mark as evaluated") || !strings.Contains(body, "Grade every result") {
@@ -310,30 +310,26 @@ func TestEvaluateControlsAppearAfterTheLastGrade(t *testing.T) {
 	}
 }
 
-// fakeSections returns the text of the sections it knows.
-type fakeSections map[string]string
+// fakeSections returns the sections of each document, by section id.
+type fakeSections map[string]map[string]string
 
-func (f fakeSections) Section(_ context.Context, documentID, chunkID string) (string, bool, error) {
-	text, ok := f[documentID+"/"+chunkID]
-	return text, ok, nil
+func (f fakeSections) Chunks(_ context.Context, documentID string) (map[string]string, error) {
+	return f[documentID], nil
 }
 
-func TestSectionShowsTheFullTextOrAnError(t *testing.T) {
-	sections := fakeSections{"d1/c1": "Full text of the section <script>x</script>"}
+func TestResultsShowTheFullSectionAsSafeHTML(t *testing.T) {
+	sections := fakeSections{"d1": {"c1": "## Title\n\nSome **bold** text <script>alert(1)</script> [x](javascript:alert(1))"}}
 	r := appWithCrawler(t, routes.Deps{Search: fakeGradeSearcher{}, Judgments: &fakeJudgments{}, Sections: sections})
 	cookie, _ := adminSession(t, r)
 
-	rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=d1&chunk_id=c1", nil, nil, cookie)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Full text of the section") {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	body := send(r, http.MethodGet, "/admin/relevance?q=cache", nil, nil, cookie).Body.String()
+	if !strings.Contains(body, "<h2>Title</h2>") || !strings.Contains(body, "<strong>bold</strong>") {
+		t.Errorf("the section must be rendered from its markdown: %s", body)
 	}
-	if strings.Contains(rec.Body.String(), "<script>") {
-		t.Error("the section text must be escaped, not rendered as HTML")
+	if strings.Contains(body, "<script>alert") || strings.Contains(body, "javascript:alert") {
+		t.Error("raw HTML and script links from the crawled text must not reach the page")
 	}
-	if rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=d1&chunk_id=missing", nil, nil, cookie); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown section: status %d, want 404", rec.Code)
-	}
-	if rec := send(r, http.MethodGet, "/admin/relevance/section?document_id=&chunk_id=c1", nil, nil, cookie); rec.Code != http.StatusBadRequest {
-		t.Errorf("missing document: status %d, want 400", rec.Code)
+	if strings.Contains(body, "Show full section") {
+		t.Error("the full section is shown from the start, without a button")
 	}
 }

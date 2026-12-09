@@ -3,57 +3,64 @@
   <div class="flex items-start justify-between gap-4">
     <div class="min-w-0">
       <p class="truncate text-sm font-medium text-slate-900">{{.Title}}</p>
-      <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="break-all text-xs text-sky-700 hover:underline">{{.URL}}</a>
-      {{if .Heading}}<p class="mt-1 text-xs text-slate-500">{{.Heading}}</p>{{end}}
+      <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="block truncate text-xs text-sky-700 hover:underline">{{.URL}}</a>
+      {{if .Heading}}<p class="mt-1 truncate text-xs text-slate-500">{{.Heading}}</p>{{end}}
     </div>
+    {{template "relevance_judge" .}}
   </div>
-  <div id="snippet-{{.ChunkID}}" class="mt-2 min-h-20 text-sm leading-relaxed text-slate-700 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">
-    <p class="line-clamp-4">{{.Snippet}}</p>
-  </div>
-  <button type="button" hx-get="/admin/relevance/section?document_id={{urlquery .DocumentID}}&chunk_id={{urlquery .ChunkID}}"
-          hx-target="#snippet-{{.ChunkID}}" hx-swap="innerHTML"
-          class="mt-1 self-start text-xs font-medium text-sky-700 hover:underline">Show full section</button>
-  {{template "relevance_block" .}}
+  <div class="mt-3 text-sm leading-relaxed text-slate-700 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-medium [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_a]:text-sky-700 [&_a]:underline [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_mark]:rounded [&_mark]:bg-amber-200 [&_mark]:px-0.5 [&_mark]:text-slate-900">{{.Full}}</div>
+  <div id="note-{{.ChunkID}}">{{template "relevance_note" .}}</div>
 </li>
 {{end}}
 
-{{define "relevance_block"}}
-<div id="row-{{.ChunkID}}" data-judged="{{if ge .Grade 0}}1{{else}}0{{end}}" class="mt-3">
-  <div class="min-h-28">
-  {{if .ExpertOnly}}
-  <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
-  {{else if and (ge .SuggestedGrade 0) (lt .Grade 0)}}
-  <p class="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900"><strong>AI suggests: {{.SuggestedLabel}}</strong>. {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until you accept it or grade the result yourself.</p>
-  <div class="mt-2 flex flex-wrap items-center gap-2">
-    <form hx-post="/admin/relevance/suggestion/accept" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
-      <input type="hidden" name="query" value="{{.Query}}">
-      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
-      <input type="hidden" name="document_id" value="{{.DocumentID}}">
-      <input type="hidden" name="url" value="{{.URL}}">
-      <button type="submit" class="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700">Accept: {{.SuggestedLabel}}</button>
-    </form>
-    <form hx-post="/admin/relevance/suggestion/reject" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML" class="inline">
-      <input type="hidden" name="query" value="{{.Query}}">
-      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
-      <input type="hidden" name="document_id" value="{{.DocumentID}}">
-      <input type="hidden" name="url" value="{{.URL}}">
-      <button type="submit" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Reject suggestion</button>
-    </form>
-  </div>
+{{/* The grade icons. They sit at the top of the row, so their position never depends on the text below. */}}
+{{define "relevance_judge"}}
+<form id="juez-{{.ChunkID}}" data-judged="{{if ge .Grade 0}}1{{else}}0{{end}}" hx-post="/admin/relevance/judgment" hx-target="this" hx-swap="outerHTML"
+      class="flex shrink-0 items-center gap-1" role="group" aria-label="Relevance">
+  <input type="hidden" name="query" value="{{.Query}}">
+  <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+  <input type="hidden" name="document_id" value="{{.DocumentID}}">
+  <input type="hidden" name="url" value="{{.URL}}">
+  {{range .Buttons}}
+  <button type="submit" name="grade" value="{{.Value}}" title="{{.Label}}{{if .Suggested}} (AI suggestion){{end}}" aria-label="{{.Label}}" aria-pressed="{{.Active}}"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-lg ring-1 transition {{.Class}}{{if .Suggested}} ring-2 ring-violet-500{{end}}">
+    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">{{if eq .Value "0"}}<path d="M6 6l12 12M18 6L6 18"/>{{else if eq .Value "1"}}<path d="M5 12h14"/>{{else if eq .Value "2"}}<path d="M5 12.5l4.5 4.5L19 7.5"/>{{else}}<circle cx="12" cy="12" r="8"/>{{end}}</svg>
+  </button>
   {{end}}
+</form>
+{{end}}
+
+{{/* What a person sees under the snippet: an expert notice, or the assistant's suggestion with accept and reject. */}}
+{{define "relevance_note"}}
+{{if .ExpertOnly}}
+<p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Expert review required. The assistant does not suggest a grade for this result; grade it yourself.</p>
+{{else if and (ge .SuggestedGrade 0) (lt .Grade 0)}}
+<div class="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900">
+  <p><strong>AI suggests: {{.SuggestedLabel}}</strong>. {{.SuggestedReason}}. This is a suggestion, not a judgment: it does not count until you accept it or grade the result yourself.</p>
+  <div class="mt-2 flex flex-wrap items-center gap-2">
+    <form hx-post="/admin/relevance/suggestion/accept" hx-target="#juez-{{.ChunkID}}" hx-swap="outerHTML">
+      <input type="hidden" name="query" value="{{.Query}}">
+      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+      <input type="hidden" name="document_id" value="{{.DocumentID}}">
+      <input type="hidden" name="url" value="{{.URL}}">
+      <button type="submit" class="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-700">Accept: {{.SuggestedLabel}}</button>
+    </form>
+    <form hx-post="/admin/relevance/suggestion/reject" hx-target="#juez-{{.ChunkID}}" hx-swap="outerHTML">
+      <input type="hidden" name="query" value="{{.Query}}">
+      <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
+      <input type="hidden" name="document_id" value="{{.DocumentID}}">
+      <input type="hidden" name="url" value="{{.URL}}">
+      <button type="submit" class="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Reject suggestion</button>
+    </form>
   </div>
-  <form id="juez-{{.ChunkID}}" hx-post="/admin/relevance/judgment" hx-target="#row-{{.ChunkID}}" hx-swap="outerHTML"
-        class="mt-3 flex flex-wrap items-center gap-2">
-    <input type="hidden" name="query" value="{{.Query}}">
-    <input type="hidden" name="chunk_id" value="{{.ChunkID}}">
-    <input type="hidden" name="document_id" value="{{.DocumentID}}">
-    <input type="hidden" name="url" value="{{.URL}}">
-    <span class="mr-1 text-xs text-slate-500">Relevance:</span>
-    {{range .Buttons}}
-    <button type="submit" name="grade" value="{{.Value}}" class="{{.Class}}" aria-pressed="{{.Active}}">{{.Label}}{{if .Suggested}} · AI{{end}}</button>
-    {{end}}
-  </form>
 </div>
+{{end}}
+{{end}}
+
+{{/* A judgment or a suggestion decision answers with the grade icons, and with the note updated in place. */}}
+{{define "relevance_block"}}
+{{template "relevance_judge" .}}
+<div id="note-{{.ChunkID}}" hx-swap-oob="true">{{template "relevance_note" .}}</div>
 {{end}}
 
 {{define "relevance_report"}}
@@ -193,6 +200,3 @@
 </div>
 {{end}}
 
-{{define "relevance_section"}}
-<div class="max-h-56 overflow-y-auto whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">{{.}}</div>
-{{end}}

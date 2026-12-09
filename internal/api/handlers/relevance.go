@@ -54,9 +54,9 @@ type GradeSuggester interface {
 	Reset(ctx context.Context, query string) error
 }
 
-// SectionReader returns the full text of a result's section. found is false if it does not exist.
+// SectionReader returns the text of every section of a document, by section id.
 type SectionReader interface {
-	Section(ctx context.Context, documentID, chunkID string) (text string, found bool, err error)
+	Chunks(ctx context.Context, documentID string) (map[string]string, error)
 }
 
 // CandidateReviewer lists the candidate queries proposed by the assistant and changes their status.
@@ -102,12 +102,14 @@ type judgmentRow struct {
 	Query      string
 	ChunkID    string
 	DocumentID string
-	URL        string
-	Title      string
-	Heading    string
-	Snippet    template.HTML
-	Grade      int
-	Buttons    []gradeButton
+	// Full is the whole section, rendered as HTML.
+	Full    template.HTML
+	URL     string
+	Title   string
+	Heading string
+	Snippet template.HTML
+	Grade   int
+	Buttons []gradeButton
 	// Suggested grade from the assistant, -1 if there is none. It is not a judgment.
 	SuggestedGrade  int
 	SuggestedReason string
@@ -132,11 +134,7 @@ type reportPage struct {
 	Queries []relevance.QueryResult
 }
 
-const (
-	buttonClass  = "inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-medium ring-1 transition"
-	buttonIdle   = "text-slate-600 ring-slate-300 hover:bg-slate-50"
-	buttonActive = "bg-sky-600 text-white ring-sky-600"
-)
+const ()
 
 // Page shows the screen. With q, it runs the search and shows the results to judge.
 func (h *RelevanceHandler) Page(c *gin.Context) {
@@ -349,6 +347,22 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 	}
 	sort.Slice(hits, func(i, j int) bool { return hits[i].ChunkID < hits[j].ChunkID })
 
+	// The text of each document's sections, read once per document.
+	texts := map[string]map[string]string{}
+	for _, hit := range hits {
+		if h.Sections == nil || hit.DocumentID == "" {
+			continue
+		}
+		if _, ok := texts[hit.DocumentID]; ok {
+			continue
+		}
+		chunks, err := h.Sections.Chunks(ctx, hit.DocumentID)
+		if err != nil {
+			logger.Default.With("error", err.Error()).Error("could not read the sections of a document")
+		}
+		texts[hit.DocumentID] = chunks
+	}
+
 	rows := make([]judgmentRow, 0, len(hits))
 	for _, hit := range hits {
 		grade := -1
@@ -358,6 +372,7 @@ func (h *RelevanceHandler) results(ctx context.Context, q string) ([]judgmentRow
 		row := judgmentRow{
 			Query: q, ChunkID: hit.ChunkID, DocumentID: hit.DocumentID, URL: hit.URL,
 			Title: hit.Title, Heading: hit.Heading, Snippet: highlight(hit.Snippet),
+			Full:  sectionHTML(texts[hit.DocumentID][hit.ChunkID], hit.Snippet),
 			Grade: grade, SuggestedGrade: -1,
 		}
 		if sug, ok := sugeridas[hit.ChunkID]; ok && grade < 0 && !sug.Rejected {
@@ -394,6 +409,32 @@ func gradeLabel(grade int) string {
 	return gradeLabels[grade]
 }
 
+// gradeIconClass colors a grade button: red for not relevant, amber for relevant, green for highly relevant,
+// and gray for unjudged. The active one is filled.
+func gradeIconClass(value string, active bool) string {
+	switch value {
+	case "0":
+		if active {
+			return "bg-red-600 text-white ring-red-600"
+		}
+		return "text-red-700 ring-red-300 hover:bg-red-50"
+	case "1":
+		if active {
+			return "bg-amber-500 text-white ring-amber-500"
+		}
+		return "text-amber-700 ring-amber-300 hover:bg-amber-50"
+	case "2":
+		if active {
+			return "bg-emerald-600 text-white ring-emerald-600"
+		}
+		return "text-emerald-700 ring-emerald-300 hover:bg-emerald-50"
+	}
+	if active {
+		return "bg-slate-500 text-white ring-slate-500"
+	}
+	return "text-slate-500 ring-slate-300 hover:bg-slate-50"
+}
+
 func buttonsWith(grade, suggested int) []gradeButton {
 	options := []struct{ value, label string }{
 		{"0", gradeLabels[0]}, {"1", gradeLabels[1]}, {"2", gradeLabels[2]}, {"clear", "Unjudged"},
@@ -401,12 +442,8 @@ func buttonsWith(grade, suggested int) []gradeButton {
 	out := make([]gradeButton, 0, len(options))
 	for _, o := range options {
 		active := (o.value == "clear" && grade < 0) || o.value == strconv.Itoa(grade)
-		class := buttonIdle
-		if active {
-			class = buttonActive
-		}
 		isSuggested := grade < 0 && suggested >= 0 && o.value == strconv.Itoa(suggested)
-		out = append(out, gradeButton{Value: o.value, Label: o.label, Class: buttonClass + " " + class, Active: active, Suggested: isSuggested})
+		out = append(out, gradeButton{Value: o.value, Label: o.label, Class: gradeIconClass(o.value, active), Active: active, Suggested: isSuggested})
 	}
 	return out
 }
@@ -512,31 +549,6 @@ func (h *RelevanceHandler) Suggest(c *gin.Context) {
 		})
 }
 
-// Section shows the full text of a result's section, so a person can judge it with all the context.
-func (h *RelevanceHandler) Section(c *gin.Context) {
-	if h.Sections == nil {
-		c.String(http.StatusServiceUnavailable, msgRelevanceNoSearch)
-		return
-	}
-	docID := strings.TrimSpace(c.Query("document_id"))
-	chunkID := strings.TrimSpace(c.Query("chunk_id"))
-	if docID == "" || chunkID == "" || len(docID) > 128 || len(chunkID) > 128 {
-		c.String(http.StatusBadRequest, "Invalid section.")
-		return
-	}
-	text, found, err := h.Sections.Section(c.Request.Context(), docID, chunkID)
-	if err != nil {
-		logger.Default.With("error", err.Error()).Error("could not read the section")
-		c.String(http.StatusBadGateway, "Could not load the section.")
-		return
-	}
-	if !found {
-		c.String(http.StatusNotFound, "The section no longer exists.")
-		return
-	}
-	renderPartialHTML(c, "relevance", "relevance_section", text)
-}
-
 // ResetGrades deletes every human grade and every AI suggestion for a query, so the assistant can grade it
 // again. The page asks for confirmation before it sends the request.
 func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
@@ -559,6 +571,14 @@ func (h *RelevanceHandler) ResetGrades(c *gin.Context) {
 		logger.Default.With("error", err.Error()).Error("could not clear suggestions")
 		c.String(http.StatusInternalServerError, "Could not reset the suggestions.")
 		return
+	}
+	// The evaluation was based on the grades just removed, so the query is open again.
+	if h.Candidates != nil {
+		if _, err := h.Candidates.SetEvaluated(ctx, query, false); err != nil {
+			logger.Default.With("error", err.Error()).Error("could not reopen the candidate query")
+			c.String(http.StatusInternalServerError, "Could not reopen the query.")
+			return
+		}
 	}
 	c.Header("HX-Refresh", "true")
 	c.String(http.StatusOK, "")
@@ -691,7 +711,7 @@ func (h *RelevanceHandler) SuggestGrades(c *gin.Context) {
 			case sum.Suggested == 0 && sum.ExpertOnly == 0:
 				return "Every result is already graded by a person; nothing to suggest.", nil
 			}
-			return fmt.Sprintf("%d suggestion(s) added. %d result(s) need expert review.", sum.Suggested, sum.ExpertOnly), nil
+			return fmt.Sprintf("%d suggestion(s) added, waiting for your grade. %d result(s) are sensitive and were left for an expert, without a suggestion.", sum.Suggested, sum.ExpertOnly), nil
 		})
 }
 

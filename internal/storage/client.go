@@ -189,31 +189,26 @@ func (c *Client) Rerank(ctx context.Context, query string, ids, texts []string) 
 	return scores, nil
 }
 
-// Section returns the text of one section (a chunk) of a document, with its heading. found is false if the
-// document or the section does not exist.
-func (c *Client) Section(ctx context.Context, documentID, chunkID string) (text string, found bool, err error) {
+// Chunks returns the text of every section of a document, by section id. A document that does not exist has
+// no sections.
+func (c *Client) Chunks(ctx context.Context, documentID string) (map[string]string, error) {
 	var out struct {
 		Chunks []struct {
-			ID      string `json:"id"`
-			Heading string `json:"heading"`
-			Text    string `json:"text"`
+			ID   string `json:"id"`
+			Text string `json:"text"`
 		} `json:"chunks"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/v1/documents/"+url.PathEscape(documentID)+"/chunks", nil, &out); err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return "", false, nil
+			return map[string]string{}, nil
 		}
-		return "", false, err
+		return nil, err
 	}
+	texts := make(map[string]string, len(out.Chunks))
 	for _, ch := range out.Chunks {
-		if ch.ID == chunkID {
-			if ch.Heading != "" {
-				return ch.Heading + "\n\n" + ch.Text, true, nil
-			}
-			return ch.Text, true, nil
-		}
+		texts[ch.ID] = ch.Text
 	}
-	return "", false, nil
+	return texts, nil
 }
 
 // LexicalSearch queries the service's text index. Empty filters are not sent.
@@ -248,13 +243,25 @@ func (c *Client) HybridSearch(ctx context.Context, q search.Query) (search.Page,
 	if q.Language != "" {
 		body["language"] = q.Language
 	}
+	// The hybrid endpoint names the document "id", not "document_id" as the text search does.
 	var out struct {
-		Results []search.Hit `json:"results"`
+		Results []struct {
+			ID string `json:"id"`
+			search.Hit
+		} `json:"results"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/v1/search/hybrid", body, &out); err != nil {
 		return search.Page{}, err
 	}
-	return search.Page{Hits: out.Results, Total: len(out.Results), Limit: q.Limit}, nil
+	hits := make([]search.Hit, 0, len(out.Results))
+	for _, r := range out.Results {
+		hit := r.Hit
+		if hit.DocumentID == "" {
+			hit.DocumentID = r.ID
+		}
+		hits = append(hits, hit)
+	}
+	return search.Page{Hits: hits, Total: len(hits), Limit: q.Limit}, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
