@@ -153,7 +153,7 @@ The architecture is intentionally designed to evolve without requiring every com
 - [x] Implement idempotent retries for partial indexing failures. (`pending` and `reindex` states.)
 - [x] Track indexing states and reconcile D1 records with Vectorize. (`chunks.embedding_model`, `reindex`.)
 - [x] Implement incremental updates and stale-vector cleanup.
-- [ ] Evaluate recall, ranking quality, latency, and indexing throughput. (Measured: latency and throughput, see below. Pending: recall and ranking quality, because there is no set of judged queries for hybrid search.)
+- [x] Evaluate recall, ranking quality, latency, and indexing throughput. (Recall and ranking quality: `/admin/relevance` report, which evaluates lexical and hybrid search on the same judged queries. Averages at last calculation: NDCG@10 0.388 text, 0.808 hybrid; recall@10 0.384 text, 0.979 hybrid. Judged results come from the top results of both modes, so recall is measured against that judged pool. Latency and throughput: see below.)
   - Latency (Worker, 10 queries × 3 repetitions): lexical p50 262 ms, p95 297 ms; hybrid p50 760 ms, p95 1194 ms.
   - Indexing throughput (20 documents, 120 chunks, sequential): 54 s in total, 2.2 chunks/s, 0.37 documents/s.
 
